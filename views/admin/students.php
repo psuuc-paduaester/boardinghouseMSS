@@ -76,6 +76,12 @@
                                     </button>
                                 </form>
                                 <?php endif; ?>
+                                <form method="POST" action="<?php echo BASE_URL; ?>/index.php?page=admin/students" class="d-inline" onsubmit="return confirmDelete('Delete this student and their account? This cannot be undone.')">
+                                    <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
+                                    <input type="hidden" name="id" value="<?php echo intval($s['id']); ?>">
+                                    <input type="hidden" name="action" value="delete">
+                                    <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete student"><i class="bi bi-trash"></i></button>
+                                </form>
                             </div>
                         </td>
                     </tr>

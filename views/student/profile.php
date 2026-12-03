@@ -32,32 +32,33 @@
                 <h5 class="mb-0 font-heading">Edit Profile</h5>
             </div>
             <div class="card-body">
-                <form method="POST" action="">
+                <form method="POST" action="<?php echo BASE_URL; ?>/index.php?page=student/profile">
+                    <input type="hidden" name="form_action" value="update_profile">
                     <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
                     
                     <div class="row">
                         <div class="col-md-4 mb-3">
                             <label class="form-label">Student ID</label>
-                            <input type="text" name="student_id" class="form-control" value="<?php echo $student['student_id'] ?? ''; ?>" required>
+                            <input type="text" name="student_id" class="form-control" value="<?php echo escape($student['student_id'] ?? ''); ?>" required>
                         </div>
                         <div class="col-md-4 mb-3">
                             <label class="form-label">First Name</label>
-                            <input type="text" name="first_name" class="form-control" value="<?php echo $student['first_name'] ?? ''; ?>" required>
+                            <input type="text" name="first_name" class="form-control" value="<?php echo escape($student['first_name'] ?? ''); ?>" required>
                         </div>
                         <div class="col-md-4 mb-3">
                             <label class="form-label">Last Name</label>
-                            <input type="text" name="last_name" class="form-control" value="<?php echo $student['last_name'] ?? ''; ?>" required>
+                            <input type="text" name="last_name" class="form-control" value="<?php echo escape($student['last_name'] ?? ''); ?>" required>
                         </div>
                     </div>
                     
                     <div class="row">
                         <div class="col-md-6 mb-3">
                             <label class="form-label">Phone</label>
-                            <input type="text" name="phone" class="form-control" value="<?php echo $student['phone'] ?? ''; ?>">
+                            <input type="text" name="phone" class="form-control" value="<?php echo escape($student['phone'] ?? ''); ?>">
                         </div>
                         <div class="col-md-6 mb-3">
                             <label class="form-label">Course</label>
-                            <input type="text" name="course" class="form-control" value="<?php echo $student['course'] ?? ''; ?>">
+                            <input type="text" name="course" class="form-control" value="<?php echo escape($student['course'] ?? ''); ?>">
                         </div>
                     </div>
                     
@@ -82,22 +83,22 @@
                     
                     <div class="mb-3">
                         <label class="form-label">Address</label>
-                        <textarea name="address" class="form-control" rows="2"><?php echo $student['address'] ?? ''; ?></textarea>
+                        <textarea name="address" class="form-control" rows="2"><?php echo escape($student['address'] ?? ''); ?></textarea>
                     </div>
                     
                     <div class="mb-3">
                         <label class="form-label">Email</label>
-                        <input type="email" name="email" class="form-control" value="<?php echo $_SESSION['user_email'] ?? ''; ?>" required>
+                        <input type="email" name="email" class="form-control" value="<?php echo escape($_SESSION['user_email'] ?? ''); ?>" required>
                     </div>
                     
                     <div class="mb-3">
                         <label class="form-label">New Password (leave blank to keep current)</label>
-                        <input type="password" name="new_password" class="form-control">
+                        <input type="password" name="new_password" class="form-control" minlength="8" autocomplete="new-password">
                     </div>
                     
                     <div class="mb-3">
                         <label class="form-label">Confirm New Password</label>
-                        <input type="password" name="confirm_password" class="form-control">
+                        <input type="password" name="confirm_password" class="form-control" minlength="8" autocomplete="new-password">
                     </div>
                     
                     <button type="submit" class="btn btn-primary">

@@ -107,6 +107,23 @@
             margin: 0 auto 15px;
             font-size: 2rem;
         }
+
+        .app-flash-toast {
+            box-shadow: 0 12px 32px rgba(15, 23, 42, .2);
+            border: 0;
+            border-left: 4px solid currentColor;
+            border-radius: 12px;
+            animation: flashEnter .24s ease-out both;
+        }
+        .app-flash-message { overflow-wrap: anywhere; }
+        @keyframes flashEnter { from { opacity: 0; transform: translate3d(0, -10px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+        @media (max-width: 575.98px) {
+            .app-flash-toast { top: .5rem !important; right: .5rem !important; width: calc(100vw - 1rem) !important; }
+            .auth-body { padding: 1.5rem; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .app-flash-toast { animation: none; transition: none; }
+        }
     </style>
 </head>
 <body>
@@ -183,10 +200,21 @@
     
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <script>
-        // Auto-dismiss alerts
-        setTimeout(function() {
-            $('.alert').fadeOut('slow');
-        }, 5000);
+        document.querySelectorAll('.app-flash-toast').forEach(function(message) {
+            document.body.appendChild(message);
+            var dismissTimer;
+            var dismiss = function() {
+                dismissTimer = window.setTimeout(function() {
+                    bootstrap.Alert.getOrCreateInstance(message).close();
+                }, 6500);
+            };
+            var pause = function() { window.clearTimeout(dismissTimer); };
+            message.addEventListener('mouseenter', pause);
+            message.addEventListener('focusin', pause);
+            message.addEventListener('mouseleave', dismiss);
+            message.addEventListener('focusout', dismiss);
+            dismiss();
+        });
     </script>
 </body>
 </html>

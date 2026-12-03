@@ -29,7 +29,7 @@
                 </div>
                 <div>
                     <h6 class="text-muted mb-1">Pending Requests</h6>
-                    <h3 class="mb-0"><?php echo $stats['pending_reservations']; ?></h3>
+                    <h3 class="mb-0" data-stat-key="pending_reservations"><?php echo $stats['pending_reservations']; ?></h3>
                 </div>
             </div>
         </div>
@@ -43,7 +43,7 @@
                 </div>
                 <div>
                     <h6 class="text-muted mb-1">Active Tenants</h6>
-                    <h3 class="mb-0"><?php echo $stats['active_tenants']; ?></h3>
+                    <h3 class="mb-0" data-stat-key="active_tenants"><?php echo $stats['active_tenants']; ?></h3>
                 </div>
             </div>
         </div>
@@ -57,7 +57,7 @@
                 </div>
                 <div>
                     <h6 class="text-muted mb-1">Monthly Revenue</h6>
-                    <h3 class="mb-0"><?php echo formatCurrency($stats['monthly_revenue']); ?></h3>
+                    <h3 class="mb-0" data-stat-key="monthly_revenue" data-stat-format="currency"><?php echo formatCurrency($stats['monthly_revenue']); ?></h3>
                 </div>
             </div>
         </div>

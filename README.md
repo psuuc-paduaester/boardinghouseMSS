@@ -22,7 +22,7 @@ BHMSS (Boarding House Management System) is a multi-role web application designe
 
 - **Students** - Search, reserve, and manage their boarding accommodations
 - **Boarding House Owners** - Manage properties, rooms, reservations, and payments
-- **Administrators** - Oversee accreditation, verify residents, and generate reports
+For an existing database, back it up and run `database/migrations/20261204_finalize_runtime_fields.sql` (if not already applied), followed by `database/migrations/20261204_live_change_detection.sql` and the required payment migrations below. New installations should import `database/schema.sql` and then run `database/migrations/20261204_live_change_detection.sql` once to enable automatic cross-user page refresh. The payment-upload folder at `storage/payment_documents/` must be writable by PHP; direct HTTP access to it is blocked. Admin charges and penalty actions are recorded in activity logs; a penalty cannot be cancelled after any collected amount has been allocated to it.
 
 ---
 

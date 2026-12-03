@@ -74,6 +74,20 @@ $action = $_SERVER['REQUEST_METHOD'] === 'POST' ? sanitize($_POST['action'] ?? '
 $isLoggedIn = isLoggedIn();
 $userRole = $_SESSION['user_role'] ?? '';
 
+// Re-check account status on every request so deactivated accounts lose access immediately.
+if ($isLoggedIn) {
+    $currentUser = (new User())->getById((int)$_SESSION['user_id']);
+    if (!$currentUser || ($currentUser['status'] ?? '') !== 'active') {
+        $_SESSION = [];
+        session_regenerate_id(true);
+        $isLoggedIn = false;
+        $userRole = '';
+        showMessage('Your account is inactive. Please contact an administrator.', 'warning');
+    } else {
+        $_SESSION['user_email'] = $currentUser['email'];
+    }
+}
+
 if ($isLoggedIn && $userRole === 'student' && !isset($_SESSION['student_id'])) {
     $studentProfile = (new Student())->getByUserId((int)$_SESSION['user_id']);
     $_SESSION['student_id'] = (int)($studentProfile['id'] ?? 0);
@@ -83,8 +97,17 @@ if ($isLoggedIn && $userRole === 'student' && !isset($_SESSION['student_id'])) {
 }
 
 // Auto-update: Check and update overdue payments on each page load
-$paymentModel = new Payment();
-$paymentModel->updateOverdueStatus();
+if ($page !== 'api/change-version') {
+    $paymentModel = new Payment();
+    $paymentModel->updateOverdueStatus();
+}
+
+try {
+    $pageVersionRow = $db->single('SELECT version FROM app_change_version WHERE id = 1');
+    $pageRenderVersion = (string)($pageVersionRow['version'] ?? '0');
+} catch (Throwable $e) {
+    $pageRenderVersion = '0';
+}
 
 // Handle CRUD actions
 if (!empty($action) && !empty($_POST['id']) && validateCSRFToken($_POST['csrf_token'] ?? '')) {
@@ -94,14 +117,33 @@ if (!empty($action) && !empty($_POST['id']) && validateCSRFToken($_POST['csrf_to
     if ($page === 'admin/boarding-houses' && $isLoggedIn && $userRole === 'admin') {
         $bhModel = new BoardingHouse();
         
-        if ($action === 'approve') {
-            $bhModel->updateAccreditationStatus($id, 'approved');
-            showMessage('Boarding house approved!', 'success');
-            logActivity($_SESSION['user_id'], 'approve_bh', 'Approved BH #' . $id);
-        } elseif ($action === 'reject') {
-            $bhModel->updateAccreditationStatus($id, 'rejected');
-            showMessage('Boarding house rejected!', 'info');
-            logActivity($_SESSION['user_id'], 'reject_bh', 'Rejected BH #' . $id);
+        if ($action === 'approve' || $action === 'reject') {
+            $boardingHouse = $bhModel->getById($id);
+            $decision = $action === 'approve' ? 'approved' : 'rejected';
+            if ($boardingHouse && $bhModel->updateAccreditationStatus($id, $decision)) {
+                showMessage('Boarding house ' . $decision . '.', $decision === 'approved' ? 'success' : 'info');
+                logActivity($_SESSION['user_id'], $action . '_bh', ucfirst($decision) . ' BH #' . $id);
+                $owner = (new Owner())->getById((int)$boardingHouse['owner_id']);
+                if ($owner) {
+                    (new Notification())->send(
+                        (int)$owner['user_id'],
+                        'Boarding House ' . ucfirst($decision),
+                        'Your boarding house "' . $boardingHouse['name'] . '" was ' . $decision . ' by the administrator.',
+                        $decision === 'approved' ? 'success' : 'danger'
+                    );
+                }
+            } else {
+                showMessage('This boarding house could not be updated. It may have already been reviewed.', 'warning');
+            }
+        } elseif ($action === 'toggle_active') {
+            $boardingHouse = $bhModel->getById($id);
+            if ($boardingHouse && $boardingHouse['accreditation_status'] === 'approved' && $bhModel->toggleActive($id)) {
+                $newState = empty($boardingHouse['is_active']) ? 'activated' : 'deactivated';
+                showMessage('Boarding house ' . $newState . '.', 'success');
+                logActivity($_SESSION['user_id'], 'toggle_boarding_house', ucfirst($newState) . ' BH #' . $id);
+            } else {
+                showMessage('Only approved boarding houses can be activated or deactivated.', 'warning');
+            }
         } elseif ($action === 'delete') {
             $bhModel->delete($id);
             showMessage('Boarding house deleted!', 'success');
@@ -133,19 +175,25 @@ if (!empty($action) && !empty($_POST['id']) && validateCSRFToken($_POST['csrf_to
         if ($action === 'approve_user') {
             $user = $userModel->getById($id);
             if ($user && $user['status'] === 'pending') {
-                $userModel->updateStatus($id, 'active');
-                showMessage('User approved! They can now login.', 'success');
-                logActivity($_SESSION['user_id'], 'approve_user', 'Approved user #' . $id . ' (' . $user['email'] . ')');
-                
-                // Send notification to user
-                $notificationModel = new Notification();
-                $notificationModel->send($id, 'Account Approved', 'Your account has been approved by the administrator. You can now login.', 'success');
+                if ($userModel->updateStatus($id, 'active')) {
+                    showMessage('User approved! They can now login.', 'success');
+                    logActivity($_SESSION['user_id'], 'approve_user', 'Approved user #' . $id . ' (' . $user['email'] . ')');
+                    (new Notification())->send($id, 'Account Approved', 'Your account has been approved by the administrator. You can now login.', 'success');
+                } else {
+                    showMessage('The user account could not be updated.', 'danger');
+                }
+            } else {
+                showMessage('This user is no longer awaiting approval.', 'warning');
             }
         } elseif ($action === 'deactivate_user') {
             $user = $userModel->getById($id);
-            $userModel->updateStatus($id, 'inactive');
-            showMessage('User deactivated!', 'success');
-            logActivity($_SESSION['user_id'], 'deactivate_user', 'Deactivated user #' . $id . ' (' . ($user['email'] ?? '') . ')');
+            if ($id === (int)$_SESSION['user_id']) {
+                showMessage('You cannot deactivate your own account.', 'warning');
+            } elseif ($user) {
+                $userModel->updateStatus($id, 'inactive');
+                showMessage('User deactivated!', 'success');
+                logActivity($_SESSION['user_id'], 'deactivate_user', 'Deactivated user #' . $id . ' (' . $user['email'] . ')');
+            }
         } elseif ($action === 'activate_user') {
             $user = $userModel->getById($id);
             $userModel->updateStatus($id, 'active');
@@ -153,15 +201,23 @@ if (!empty($action) && !empty($_POST['id']) && validateCSRFToken($_POST['csrf_to
             logActivity($_SESSION['user_id'], 'activate_user', 'Activated user #' . $id . ' (' . ($user['email'] ?? '') . ')');
         } elseif ($action === 'toggle_status') {
             $user = $userModel->getById($id);
-            $newStatus = ($user['status'] ?? '') === 'active' ? 'inactive' : 'active';
-            $userModel->updateStatus($id, $newStatus);
-            showMessage('User status updated!', 'success');
-            logActivity($_SESSION['user_id'], 'toggle_user_status', 'User #' . $id . ' -> ' . $newStatus);
+            if ($id === (int)$_SESSION['user_id']) {
+                showMessage('You cannot change your own account status.', 'warning');
+            } elseif ($user) {
+                $newStatus = ($user['status'] ?? '') === 'active' ? 'inactive' : 'active';
+                $userModel->updateStatus($id, $newStatus);
+                showMessage('User status updated!', 'success');
+                logActivity($_SESSION['user_id'], 'toggle_user_status', 'User #' . $id . ' -> ' . $newStatus);
+            }
         } elseif ($action === 'delete') {
             $user = $userModel->getById($id);
-            $userModel->delete($id);
-            showMessage('User deleted!', 'success');
-            logActivity($_SESSION['user_id'], 'delete_user', 'Deleted user #' . $id . ' (' . ($user['email'] ?? '') . ')');
+            if ($id === (int)$_SESSION['user_id']) {
+                showMessage('You cannot delete your own account.', 'warning');
+            } elseif ($user) {
+                $userModel->delete($id);
+                showMessage('User deleted!', 'success');
+                logActivity($_SESSION['user_id'], 'delete_user', 'Deleted user #' . $id . ' (' . $user['email'] . ')');
+            }
         }
         
         redirect(BASE_URL . '/index.php?page=admin/users');
@@ -303,6 +359,86 @@ if (!empty($action) && !empty($_POST['id']) && validateCSRFToken($_POST['csrf_to
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_action'])) {
     $formAction = $_POST['form_action'];
 
+    if (in_array($formAction, ['mark_notification_read', 'mark_all_notifications_read', 'delete_notification'], true) && $isLoggedIn) {
+        if (!validateCSRFToken($_POST['csrf_token'] ?? '')) {
+            showMessage('Invalid security token', 'danger');
+        } elseif ($formAction === 'mark_all_notifications_read') {
+            (new Notification())->markAllAsRead((int)$_SESSION['user_id']);
+            showMessage('All notifications marked as read.', 'success');
+        } elseif ($formAction === 'delete_notification') {
+            $notification = (new Notification())->getById((int)($_POST['notification_id'] ?? 0));
+            if ($notification && (int)$notification['user_id'] === (int)$_SESSION['user_id']) {
+                (new Notification())->delete((int)$notification['id']);
+                showMessage('Notification removed.', 'success');
+            }
+        } else {
+            $notification = (new Notification())->getById((int)($_POST['notification_id'] ?? 0));
+            if ($notification && (int)$notification['user_id'] === (int)$_SESSION['user_id']) {
+                (new Notification())->markAsRead((int)$notification['id']);
+                showMessage('Notification marked as read.', 'success');
+            }
+        }
+        redirect(BASE_URL . '/index.php?page=' . urlencode($page));
+    }
+
+    if (($formAction === 'update_feedback' || $formAction === 'delete_feedback') && $isLoggedIn && $userRole === 'student') {
+        if (!validateCSRFToken($_POST['csrf_token'] ?? '')) {
+            showMessage('Invalid security token', 'danger');
+            redirect(BASE_URL . '/index.php?page=student/feedback');
+        }
+
+        $feedbackModel = new Feedback();
+        $feedbackId = (int)($_POST['feedback_id'] ?? 0);
+        $feedback = $feedbackModel->getById($feedbackId);
+        $studentId = (int)($_SESSION['student_id'] ?? 0);
+        if (!$feedback || (int)$feedback['student_id'] !== $studentId || ($feedback['status'] ?? '') !== 'pending') {
+            showMessage('Only your pending feedback can be changed.', 'warning');
+        } elseif ($formAction === 'delete_feedback') {
+            $feedbackModel->delete($feedbackId);
+            showMessage('Feedback deleted.', 'success');
+            logActivity($_SESSION['user_id'], 'delete_feedback', 'Deleted own pending feedback #' . $feedbackId);
+        } else {
+            $rating = (int)($_POST['rating'] ?? 0);
+            $comment = sanitize($_POST['comment'] ?? '');
+            if ($rating < 1 || $rating > 5 || trim($comment) === '') {
+                showMessage('Choose a rating and enter a comment.', 'danger');
+            } else {
+                $feedbackModel->update($feedbackId, ['rating' => $rating, 'comment' => $comment]);
+                showMessage('Feedback updated.', 'success');
+                logActivity($_SESSION['user_id'], 'update_feedback', 'Updated own feedback #' . $feedbackId);
+            }
+        }
+        redirect(BASE_URL . '/index.php?page=student/feedback');
+    }
+
+    if ($formAction === 'update_admin_profile' && $isLoggedIn && $userRole === 'admin') {
+        if (!validateCSRFToken($_POST['csrf_token'] ?? '')) {
+            showMessage('Invalid security token', 'danger');
+            redirect(BASE_URL . '/index.php?page=admin/profile');
+        }
+
+        $email = strtolower(trim((string)($_POST['email'] ?? '')));
+        $password = is_string($_POST['new_password'] ?? null) ? $_POST['new_password'] : '';
+        $confirmPassword = is_string($_POST['confirm_password'] ?? null) ? $_POST['confirm_password'] : '';
+        $userModel = new User();
+        $user = $userModel->getById((int)$_SESSION['user_id']);
+        if (!validateEmail($email)) {
+            showMessage('Enter a valid email address.', 'danger');
+        } elseif ($userModel->emailExists($email, (int)$_SESSION['user_id'])) {
+            showMessage('That email address is already in use.', 'danger');
+        } elseif ($password !== '' && (strlen($password) < 8 || $password !== $confirmPassword)) {
+            showMessage('Passwords must match and contain at least 8 characters.', 'danger');
+        } else {
+            $data = ['email' => $email];
+            if ($password !== '') $data['password'] = $password;
+            $userModel->update((int)$_SESSION['user_id'], $data);
+            $_SESSION['user_email'] = $email;
+            showMessage('Profile updated successfully.', 'success');
+            logActivity($_SESSION['user_id'], 'update_profile', 'Updated admin profile');
+        }
+        redirect(BASE_URL . '/index.php?page=admin/profile');
+    }
+
     if ($formAction === 'save_settings' && $isLoggedIn && $userRole === 'admin') {
         if (!validateCSRFToken($_POST['csrf_token'] ?? '')) {
             showMessage('Invalid security token', 'danger');
@@ -412,6 +548,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_action'])) {
                 redirect(BASE_URL . '/index.php?page=owner/boarding-house');
             }
         }
+
+        $latitude = filter_var($_POST['latitude'] ?? null, FILTER_VALIDATE_FLOAT);
+        $longitude = filter_var($_POST['longitude'] ?? null, FILTER_VALIDATE_FLOAT);
+        if ($latitude === false || $longitude === false || $latitude === null || $longitude === null
+            || abs((float)$latitude) > 90 || abs((float)$longitude) > 180) {
+            showMessage('Choose your boarding-house location on the map before saving.', 'warning');
+            redirect(BASE_URL . '/index.php?page=owner/boarding-house');
+        }
         
         $data = [
             'name' => sanitize($_POST['name'] ?? ''),
@@ -422,7 +566,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_action'])) {
             'rental_double' => floatval($_POST['rental_double'] ?? getSystemSetting('default_rental_double', DEFAULT_RENTAL_DOUBLE)),
             'rental_triple' => floatval($_POST['rental_triple'] ?? getSystemSetting('default_rental_triple', DEFAULT_RENTAL_TRIPLE)),
             'contact_person' => sanitize($_POST['contact_person'] ?? ''),
-            'contact_phone' => sanitize($_POST['contact_phone'] ?? '')
+            'contact_phone' => sanitize($_POST['contact_phone'] ?? ''),
+            'latitude' => (float)$latitude,
+            'longitude' => (float)$longitude
         ];
         
         if ($existing) {
@@ -979,8 +1125,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_action'])) {
         
         $studentId = $_SESSION['student_id'] ?? 0;
         $studentModel = new Student();
+        $student = $studentModel->getById((int)$studentId);
+        $studentNumber = trim((string)($_POST['student_id'] ?? ''));
+        $email = strtolower(trim((string)($_POST['email'] ?? '')));
+        $password = is_string($_POST['new_password'] ?? null) ? $_POST['new_password'] : '';
+        $confirmPassword = is_string($_POST['confirm_password'] ?? null) ? $_POST['confirm_password'] : '';
+        $userModel = new User();
+
+        if (!$student || $studentNumber === '' || $studentModel->studentIdExists($studentNumber, (int)$studentId)) {
+            showMessage('Enter a unique student ID.', 'danger');
+            redirect(BASE_URL . '/index.php?page=student/profile');
+        }
+        if (!validateEmail($email) || $userModel->emailExists($email, (int)$_SESSION['user_id'])) {
+            showMessage('Enter a valid email address that is not already in use.', 'danger');
+            redirect(BASE_URL . '/index.php?page=student/profile');
+        }
+        if ($password !== '' && (strlen($password) < 8 || $password !== $confirmPassword)) {
+            showMessage('Passwords must match and contain at least 8 characters.', 'danger');
+            redirect(BASE_URL . '/index.php?page=student/profile');
+        }
         
         $data = [
+            'student_id' => $studentNumber,
             'first_name' => sanitize($_POST['first_name'] ?? ''),
             'last_name' => sanitize($_POST['last_name'] ?? ''),
             'middle_name' => sanitize($_POST['middle_name'] ?? ''),
@@ -994,6 +1160,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_action'])) {
         ];
         
         $studentModel->update($studentId, $data);
+        $userData = ['email' => $email];
+        if ($password !== '') $userData['password'] = $password;
+        $userModel->update((int)$_SESSION['user_id'], $userData);
+        $_SESSION['user_email'] = $email;
         showMessage('Profile updated!', 'success');
         logActivity($_SESSION['user_id'], 'update_profile', 'Updated profile');
         
@@ -1009,6 +1179,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_action'])) {
         
         $ownerId = $_SESSION['owner_id'] ?? 0;
         $ownerModel = new Owner();
+        $password = is_string($_POST['new_password'] ?? null) ? $_POST['new_password'] : '';
+        $confirmPassword = is_string($_POST['confirm_password'] ?? null) ? $_POST['confirm_password'] : '';
+        if ($password !== '' && (strlen($password) < 8 || $password !== $confirmPassword)) {
+            showMessage('Passwords must match and contain at least 8 characters.', 'danger');
+            redirect(BASE_URL . '/index.php?page=owner/profile');
+        }
         
         $data = [
             'first_name' => sanitize($_POST['first_name'] ?? ''),
@@ -1020,6 +1196,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_action'])) {
         ];
         
         $ownerModel->update($ownerId, $data);
+        if ($password !== '') {
+            (new User())->update((int)$_SESSION['user_id'], ['password' => $password]);
+        }
         showMessage('Profile updated!', 'success');
         logActivity($_SESSION['user_id'], 'update_profile', 'Updated profile');
         
@@ -1124,14 +1303,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_action'])) {
             $user = $userModel->getById($userId);
             
             if ($user) {
-                // Delete the user (rejected registration)
-                $userModel->delete($userId);
-                showMessage('User registration rejected and removed.', 'info');
-                logActivity($_SESSION['user_id'], 'reject_user', 'Rejected user #' . $userId . ' (' . $user['email'] . ') - Reason: ' . $reason);
-                
-                // Send notification to user if they exist
+                // Retain the account record for audit and preserve related registration data.
                 $notificationModel = new Notification();
-                $notificationModel->send($userId, 'Registration Rejected', 'Your registration has been rejected. Reason: ' . $reason, 'danger');
+                $notificationModel->send($userId, 'Registration Rejected', 'Your registration has been rejected. Reason: ' . ($reason !== '' ? $reason : 'No reason was provided.'), 'danger');
+                $userModel->updateStatus($userId, 'rejected');
+                showMessage('User registration rejected.', 'info');
+                logActivity($_SESSION['user_id'], 'reject_user', 'Rejected user #' . $userId . ' (' . $user['email'] . ') - Reason: ' . $reason);
             }
         }
         
@@ -1589,6 +1766,28 @@ switch ($page) {
         exit;
         
     // API Routes for real-time data
+    case 'api/change-version':
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+        header('Pragma: no-cache');
+        if (!$isLoggedIn) {
+            http_response_code(401);
+            echo json_encode(['error' => 'Unauthorized']);
+            exit;
+        }
+        try {
+            $changeVersion = $db->single('SELECT version FROM app_change_version WHERE id = 1');
+            if (!$changeVersion) {
+                throw new RuntimeException('Live change marker is not initialized.');
+            }
+            echo json_encode(['version' => (string)$changeVersion['version']]);
+        } catch (Throwable $e) {
+            error_log('BHMSS live change version unavailable: ' . $e->getMessage());
+            http_response_code(503);
+            echo json_encode(['error' => 'Live update service is unavailable']);
+        }
+        exit;
+
     case 'api/admin-stats':
         if (!$isLoggedIn || $userRole !== 'admin') {
             header('Content-Type: application/json');
@@ -1638,8 +1837,10 @@ switch ($page) {
         exit;
         
     case 'api/refresh':
-        // Force refresh all data
-        if (!$isLoggedIn) {
+        // This endpoint mutates shared state and must never be triggerable by a cross-site GET.
+        $refreshToken = $_POST['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
+        if (!$isLoggedIn || $userRole !== 'admin' || $_SERVER['REQUEST_METHOD'] !== 'POST' || !validateCSRFToken($refreshToken)) {
+            http_response_code(403);
             header('Content-Type: application/json');
             echo json_encode(['error' => 'Unauthorized']);
             exit;
@@ -2014,6 +2215,7 @@ switch ($page) {
         }
         
         $title = 'Feedback';
+        $my_feedbacks = (new Feedback())->getByStudentId((int)($_SESSION['student_id'] ?? 0));
         
         include VIEW_PATH . 'layout/header.php';
         include VIEW_PATH . 'student/feedback.php';

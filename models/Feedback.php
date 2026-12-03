@@ -44,7 +44,13 @@ class Feedback {
      * Get feedback by student ID
      */
     public function getByStudentId($studentId) {
-        return $this->db->select($this->table, ['student_id' => $studentId], 'created_at DESC');
+        $this->db->query("SELECT f.*, bh.name AS boarding_house_name
+                          FROM {$this->table} f
+                          LEFT JOIN boarding_houses bh ON f.boarding_house_id = bh.id
+                          WHERE f.student_id = :student_id
+                          ORDER BY f.created_at DESC");
+        $this->db->bind('student_id', $studentId);
+        return $this->db->resultSet();
     }
     
     /**

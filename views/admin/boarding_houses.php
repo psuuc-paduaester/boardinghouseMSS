@@ -23,6 +23,7 @@
                         <th>Address</th>
                         <th>Distance</th>
                         <th>Status</th>
+                        <th>Listing</th>
                         <th>Rating</th>
                         <th>Actions</th>
                     </tr>
@@ -30,7 +31,7 @@
                 <tbody>
                     <?php if (empty($boarding_houses)): ?>
                     <tr>
-                        <td colspan="7" class="text-center text-muted py-4">No boarding houses found</td>
+                        <td colspan="8" class="text-center text-muted py-4">No boarding houses found</td>
                     </tr>
                     <?php else: ?>
                     <?php foreach ($boarding_houses as $bh): ?>
@@ -42,6 +43,7 @@
                         <td><?php echo $bh['address']; ?></td>
                         <td><?php echo number_format($bh['distance_from_campus'], 1); ?> km</td>
                         <td><?php echo getStatusBadge($bh['accreditation_status']); ?></td>
+                        <td><span class="badge bg-<?php echo !empty($bh['is_active']) ? 'success' : 'secondary'; ?>"><?php echo !empty($bh['is_active']) ? 'Active' : 'Paused'; ?></span></td>
                         <td>
                             <?php if ($bh['rating'] > 0): ?>
                             <?php echo renderRating($bh['rating']); ?>
@@ -72,6 +74,16 @@
                                     </button>
                                 </form>
                                 <?php endif; ?>
+                                <?php if ($bh['accreditation_status'] === 'approved'): ?>
+                                <form method="POST" action="<?php echo BASE_URL; ?>/index.php?page=admin/boarding-houses" class="d-inline" onsubmit="return confirm('Change this listing’s availability?')">
+                                    <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
+                                    <input type="hidden" name="id" value="<?php echo intval($bh['id']); ?>">
+                                    <input type="hidden" name="action" value="toggle_active">
+                                    <button type="submit" class="btn btn-sm btn-outline-<?php echo !empty($bh['is_active']) ? 'warning' : 'success'; ?>" title="<?php echo !empty($bh['is_active']) ? 'Pause listing' : 'Activate listing'; ?>">
+                                        <i class="bi bi-<?php echo !empty($bh['is_active']) ? 'pause-circle' : 'play-circle'; ?>"></i>
+                                    </button>
+                                </form>
+                                <?php endif; ?>
                             </div>
                         </td>
                     </tr>
@@ -97,6 +109,11 @@
                                             <p><strong>Double Room:</strong> <?php echo formatCurrency($bh['rental_double']); ?></p>
                                             <p><strong>Triple Room:</strong> <?php echo formatCurrency($bh['rental_triple']); ?></p>
                                             <p><strong>Distance:</strong> <?php echo number_format($bh['distance_from_campus'], 1); ?> km</p>
+                                            <?php if (is_numeric($bh['latitude'] ?? null) && is_numeric($bh['longitude'] ?? null)): ?>
+                                            <a class="btn btn-sm btn-outline-primary" target="_blank" rel="noopener noreferrer" href="https://www.openstreetmap.org/?mlat=<?php echo rawurlencode((string)$bh['latitude']); ?>&amp;mlon=<?php echo rawurlencode((string)$bh['longitude']); ?>#map=17/<?php echo rawurlencode((string)$bh['latitude']); ?>/<?php echo rawurlencode((string)$bh['longitude']); ?>"><i class="bi bi-map me-1"></i>View location</a>
+                                            <?php else: ?>
+                                            <p class="text-muted"><i class="bi bi-geo-alt me-1"></i>No map location supplied</p>
+                                            <?php endif; ?>
                                         </div>
                                     </div>
                                     <hr>

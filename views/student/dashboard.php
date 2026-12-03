@@ -17,7 +17,7 @@
                 </div>
                 <div>
                     <h6 class="text-muted mb-1">Total Reservations</h6>
-                    <h3 class="mb-0"><?php echo $stats['total_reservations']; ?></h3>
+                    <h3 class="mb-0" data-stat-key="total_reservations"><?php echo $stats['total_reservations']; ?></h3>
                 </div>
             </div>
         </div>
@@ -31,7 +31,7 @@
                 </div>
                 <div>
                     <h6 class="text-muted mb-1">Active Reservations</h6>
-                    <h3 class="mb-0"><?php echo $stats['active_reservations']; ?></h3>
+                    <h3 class="mb-0" data-stat-key="active_reservations"><?php echo $stats['active_reservations']; ?></h3>
                 </div>
             </div>
         </div>
@@ -45,7 +45,7 @@
                 </div>
                 <div>
                     <h6 class="text-muted mb-1">Pending</h6>
-                    <h3 class="mb-0"><?php echo $stats['pending_reservations']; ?></h3>
+                    <h3 class="mb-0" data-stat-key="pending_reservations"><?php echo $stats['pending_reservations']; ?></h3>
                 </div>
             </div>
         </div>
@@ -59,7 +59,7 @@
                 </div>
                 <div>
                     <h6 class="text-muted mb-1">Balance Due</h6>
-                    <h3 class="mb-0"><?php echo formatCurrency($stats['balance']); ?></h3>
+                    <h3 class="mb-0" data-stat-key="balance" data-stat-format="currency"><?php echo formatCurrency($stats['balance']); ?></h3>
                 </div>
             </div>
         </div>

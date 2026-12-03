@@ -311,11 +311,18 @@ class BoardingHouse {
      * Update accreditation status
      */
     public function updateAccreditationStatus($id, $status) {
-        $data = ['accreditation_status' => $status];
-        if ($status === 'approved') {
-            $data['accreditation_date'] = date('Y-m-d');
+        if (!in_array($status, ['approved', 'rejected'], true)) {
+            return false;
         }
-        return $this->db->update($this->table, $data, ['id' => $id]);
+
+        $this->db->query("UPDATE {$this->table}
+                          SET accreditation_status = :status,
+                              accreditation_date = CASE WHEN :approved = 1 THEN CURDATE() ELSE accreditation_date END
+                          WHERE id = :id AND accreditation_status = 'pending'");
+        $this->db->bind('status', $status);
+        $this->db->bind('approved', $status === 'approved' ? 1 : 0, PDO::PARAM_INT);
+        $this->db->bind('id', (int)$id, PDO::PARAM_INT);
+        return $this->db->execute() && $this->db->rowCount() === 1;
     }
     
     /**

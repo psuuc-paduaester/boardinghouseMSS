@@ -166,11 +166,26 @@ function showMessage($message, $type = 'info') {
 function displayMessage() {
     if (isset($_SESSION['message'])) {
         $type = $_SESSION['message_type'] ?? 'info';
+        $allowedTypes = ['success', 'danger', 'warning', 'info'];
+        if (!in_array($type, $allowedTypes, true)) {
+            $type = 'info';
+        }
         $message = $_SESSION['message'];
         unset($_SESSION['message'], $_SESSION['message_type']);
-        return "<div class='alert alert-{$type} alert-dismissible fade show' role='alert'>
-            {$message}
-            <button type='button' class='btn-close' data-bs-dismiss='alert' aria-label='Close'></button>
+
+        $messageLabels = [
+            'success' => ['Success', 'bi-check-circle-fill'],
+            'danger' => ['Something went wrong', 'bi-x-circle-fill'],
+            'warning' => ['Please note', 'bi-exclamation-triangle-fill'],
+            'info' => ['Information', 'bi-info-circle-fill']
+        ];
+        [$label, $icon] = $messageLabels[$type];
+        $liveMode = in_array($type, ['danger', 'warning'], true) ? 'assertive' : 'polite';
+
+        return "<div class='app-flash-toast alert alert-{$type} alert-dismissible fade show d-flex align-items-start gap-3' role='alert' aria-live='{$liveMode}' aria-atomic='true' style='position:fixed;top:1rem;right:1rem;z-index:2100;width:min(440px,calc(100vw - 2rem));max-height:calc(100vh - 2rem);overflow-y:auto;'>
+            <i class='bi {$icon} fs-4 flex-shrink-0' aria-hidden='true'></i>
+            <div class='flex-grow-1 pe-3'><div class='fw-semibold mb-1'>{$label}</div><div class='app-flash-message'>" . escape($message) . "</div></div>
+            <button type='button' class='btn-close flex-shrink-0' data-bs-dismiss='alert' aria-label='Dismiss message'></button>
         </div>";
     }
     return '';
@@ -574,8 +589,8 @@ function getUserProfile() {
             $model = new Owner();
             return $model->getByUserId($userId);
         case 'admin':
-            $model = new Owner();
-            return $model->getByUserId($userId);
+            $user = (new User())->getById($userId);
+            return $user ? ['first_name' => 'Administrator', 'last_name' => '', 'email' => $user['email'] ?? ''] : null;
         default:
             return null;
     }

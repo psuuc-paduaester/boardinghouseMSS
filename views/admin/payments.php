@@ -130,17 +130,23 @@
                         <td><?php echo formatDate($pay['due_date']); ?></td>
                         <td><?php echo getStatusBadge($pay['status']); ?></td>
                         <td><?php echo getStatusBadge($pay['approval_status']); ?><?php if (!empty($pay['review_notes'])): ?><br><small class="text-muted"><?php echo escape($pay['review_notes']); ?></small><?php endif; ?></td>
-                        <td><?php if (!empty($pay['receipt_image'])): ?><a class="btn btn-sm btn-outline-secondary" href="<?php echo BASE_URL; ?>/index.php?page=payment-document&amp;id=<?php echo (int)$pay['id']; ?>">View</a><?php else: ?>-<?php endif; ?></td>
+                        <td>
+                            <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#viewPay<?php echo (int)$pay['id']; ?>" aria-label="View payment details">Details</button>
+                            <?php if (!empty($pay['receipt_image'])): ?>
+                            <a class="btn btn-sm btn-outline-secondary" href="<?php echo BASE_URL; ?>/index.php?page=payment-document&amp;id=<?php echo (int)$pay['id']; ?>">Receipt</a>
+                            <?php endif; ?>
+                        </td>
                         <td>
                             <?php if ($pay['approval_status'] === 'pending'): ?>
                             <form method="POST" action="<?php echo BASE_URL; ?>/index.php?page=admin/payments" class="d-grid gap-2">
                                 <input type="hidden" name="form_action" value="review_payment">
                                 <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
                                 <input type="hidden" name="payment_id" value="<?php echo (int)$pay['id']; ?>">
+                                <input type="hidden" name="decision" value="">
                                 <textarea class="form-control form-control-sm" name="review_notes" rows="1" maxlength="2000" placeholder="Review note (optional)"></textarea>
                                 <div class="d-flex gap-1">
-                                    <button class="btn btn-sm btn-success" type="submit" name="decision" value="approved">Approve</button>
-                                    <button class="btn btn-sm btn-outline-danger" type="submit" name="decision" value="rejected">Reject</button>
+                                    <button class="btn btn-sm btn-success" type="submit" onclick="this.form.elements.decision.value='approved'">Approve</button>
+                                    <button class="btn btn-sm btn-outline-danger" type="submit" onclick="this.form.elements.decision.value='rejected'">Reject</button>
                                 </div>
                             </form>
                             <?php endif; ?>

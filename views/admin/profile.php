@@ -27,22 +27,23 @@
                 <h5 class="mb-0 font-heading">Edit Profile</h5>
             </div>
             <div class="card-body">
-                <form method="POST" action="">
+                <form method="POST" action="<?php echo BASE_URL; ?>/index.php?page=admin/profile">
+                    <input type="hidden" name="form_action" value="update_admin_profile">
                     <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
                     
                     <div class="mb-3">
                         <label class="form-label">Email</label>
-                        <input type="email" name="email" class="form-control" value="<?php echo $_SESSION['user_email'] ?? ''; ?>" required>
+                        <input type="email" name="email" class="form-control" value="<?php echo escape($_SESSION['user_email'] ?? ''); ?>" required>
                     </div>
                     
                     <div class="mb-3">
                         <label class="form-label">New Password (leave blank to keep current)</label>
-                        <input type="password" name="new_password" class="form-control">
+                        <input type="password" name="new_password" class="form-control" minlength="8" autocomplete="new-password">
                     </div>
                     
                     <div class="mb-3">
                         <label class="form-label">Confirm New Password</label>
-                        <input type="password" name="confirm_password" class="form-control">
+                        <input type="password" name="confirm_password" class="form-control" minlength="8" autocomplete="new-password">
                     </div>
                     
                     <button type="submit" class="btn btn-primary">

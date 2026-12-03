@@ -37,7 +37,7 @@
                         <td><?php echo $res['duration_months']; ?> months</td>
                         <td><?php echo getStatusBadge($res['status']); ?></td>
                         <td>
-                            <button class="btn btn-sm btn-info"><i class="bi bi-eye"></i></button>
+                            <button class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#reservationDetails<?php echo intval($res['id']); ?>" aria-label="View reservation details"><i class="bi bi-eye"></i></button>
                             <?php if ($res['status'] === 'pending' || ($res['status'] === 'approved' && ($res['move_in_date'] ?? '') > date('Y-m-d'))): ?>
                             <form method="POST" action="<?php echo BASE_URL; ?>/index.php?page=student/reservations" class="d-inline" onsubmit="return confirm('Cancel this reservation?')">
                                 <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
@@ -55,6 +55,27 @@
                 </tbody>
             </table>
         </div>
+            <?php foreach ($reservations as $res): ?>
+            <div class="modal fade" id="reservationDetails<?php echo intval($res['id']); ?>" tabindex="-1" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <h5 class="modal-title">Reservation details</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body">
+                            <p><strong>Boarding house:</strong> <?php echo escape($res['boarding_house_name'] ?? ''); ?></p>
+                            <p><strong>Address:</strong> <?php echo escape($res['boarding_house_address'] ?? 'Not provided'); ?></p>
+                            <p><strong>Room:</strong> <?php echo escape($res['room_number'] ?? 'Not assigned'); ?><?php echo !empty($res['room_type']) ? ' (' . escape(ucfirst($res['room_type'])) . ')' : ''; ?></p>
+                            <p><strong>Move-in date:</strong> <?php echo escape(formatDate($res['move_in_date'])); ?></p>
+                            <p><strong>Duration:</strong> <?php echo intval($res['duration_months']); ?> months</p>
+                            <p><strong>Status:</strong> <?php echo getStatusBadge($res['status']); ?></p>
+                            <?php if (!empty($res['admin_notes'])): ?><div class="alert alert-light mb-0"><strong>Notes:</strong> <?php echo nl2br(escape($res['admin_notes'])); ?></div><?php endif; ?>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <?php endforeach; ?>
         <?php endif; ?>
     </div>
 </div>

@@ -273,6 +273,15 @@ CREATE TABLE activity_logs (
     INDEX idx_created (created_at)
 ) ENGINE=InnoDB;
 
+-- Incremented by database triggers installed by the live-change-detection migration.
+CREATE TABLE app_change_version (
+    id TINYINT UNSIGNED NOT NULL PRIMARY KEY,
+    version BIGINT UNSIGNED NOT NULL DEFAULT 1,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+INSERT INTO app_change_version (id, version) VALUES (1, 1);
+
 -- System Settings table
 CREATE TABLE settings (
     id INT PRIMARY KEY AUTO_INCREMENT,

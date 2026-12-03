@@ -135,29 +135,40 @@
                     'id' => (int)$house['id'],
                     'name' => (string)$house['name'],
                     'lat' => (float)$house['latitude'],
-                    'lng' => (float)$house['longitude']
+                    'lng' => (float)$house['longitude'],
+                    'distance' => is_numeric($house['distance_from_campus'] ?? null) ? (float)$house['distance_from_campus'] : null
                 ];
             }
         }
         echo json_encode($mapLocations, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
     ?>;
     const campus = [<?php echo (float)getSystemSetting('campus_lat', CAMPUS_LAT); ?>, <?php echo (float)getSystemSetting('campus_lng', CAMPUS_LNG); ?>];
-    const map = L.map(mapElement).setView(campus, 13);
+    const map = L.map(mapElement, { scrollWheelZoom: false }).setView(campus, 13);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
         attribution: '&copy; OpenStreetMap contributors'
     }).addTo(map);
-    L.marker(campus).addTo(map).bindPopup('Campus');
+    const markers = [L.marker(campus).addTo(map).bindPopup('Campus')];
 
     locations.forEach((location) => {
         const popup = document.createElement('span');
-        popup.textContent = location.name;
+        const title = document.createElement('strong');
+        title.textContent = location.name;
+        popup.appendChild(title);
+        if (location.distance !== null) {
+            const distance = document.createElement('span');
+            distance.textContent = ' · ' + location.distance.toFixed(1) + ' km from campus';
+            popup.appendChild(distance);
+        }
         const link = document.createElement('a');
         link.href = '<?php echo BASE_URL; ?>/index.php?page=student/boarding-house&id=' + encodeURIComponent(location.id);
         link.textContent = ' View details';
         popup.appendChild(document.createElement('br'));
         popup.appendChild(link);
-        L.marker([location.lat, location.lng]).addTo(map).bindPopup(popup);
+        markers.push(L.marker([location.lat, location.lng]).addTo(map).bindPopup(popup));
     });
+    if (markers.length > 1) {
+        map.fitBounds(L.featureGroup(markers).getBounds().pad(0.15), { maxZoom: 14 });
+    }
 })();
 </script>

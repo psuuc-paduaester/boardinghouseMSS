@@ -96,7 +96,7 @@ if ($statusFilter === 'all') {
                                     </div>
                                 </div>
                             </div>
-                            <?php elseif ($user['status'] === 'active'): ?>
+                            <?php elseif ($user['status'] === 'active' && intval($user['id']) !== intval($_SESSION['user_id'])): ?>
                             <form method="POST" action="<?php echo BASE_URL; ?>/index.php?page=admin/users" class="d-inline">
                                 <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
                                 <input type="hidden" name="id" value="<?php echo intval($user['id']); ?>">

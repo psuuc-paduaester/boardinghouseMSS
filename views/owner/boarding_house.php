@@ -47,6 +47,21 @@
                 <p><strong>Contact Phone:</strong> <?php echo htmlspecialchars($boarding_house['contact_phone'] ?? 'Not specified'); ?></p>
             </div>
         </div>
+        <?php if (is_numeric($boarding_house['latitude'] ?? null) && is_numeric($boarding_house['longitude'] ?? null)): ?>
+        <hr>
+        <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+            <div>
+                <h6 class="mb-1"><i class="bi bi-geo-alt me-1"></i>Registered location</h6>
+                <small class="text-muted">Your saved map pin is shown to students browsing houses.</small>
+            </div>
+            <a class="btn btn-sm btn-outline-primary flex-shrink-0" target="_blank" rel="noopener noreferrer" href="https://www.openstreetmap.org/?mlat=<?php echo rawurlencode((string)$boarding_house['latitude']); ?>&amp;mlon=<?php echo rawurlencode((string)$boarding_house['longitude']); ?>#map=17/<?php echo rawurlencode((string)$boarding_house['latitude']); ?>/<?php echo rawurlencode((string)$boarding_house['longitude']); ?>">
+                <i class="bi bi-box-arrow-up-right me-1"></i>Open map
+            </a>
+        </div>
+        <div id="ownerHouseMap" role="application" aria-label="Map showing your registered boarding-house location" class="rounded border" style="height: 320px; background: #eef2f6;"></div>
+        <?php else: ?>
+        <div class="alert alert-warning mt-3 mb-0"><i class="bi bi-geo-alt me-2"></i>No location pin is saved yet. Edit your boarding house and select its map location so students can find it.</div>
+        <?php endif; ?>
     </div>
 </div>
 
@@ -108,6 +123,17 @@
                     <div class="mb-3">
                         <label class="form-label">Full Address</label>
                         <textarea class="form-control" name="address" rows="2" required placeholder="Complete address"></textarea>
+                    </div>
+                    <?php $campusLatitude = (float)getSystemSetting('campus_lat', CAMPUS_LAT); $campusLongitude = (float)getSystemSetting('campus_lng', CAMPUS_LNG); ?>
+                    <div class="mb-3">
+                        <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                            <div><label class="form-label fw-semibold mb-1">Pin your boarding-house location</label><div class="small text-muted">Click the map or drag the marker to the exact property location.</div></div>
+                            <button type="button" class="btn btn-sm btn-outline-secondary locate-house-button" data-map="registerHouseMap"><i class="bi bi-crosshair me-1"></i>Use my location</button>
+                        </div>
+                        <div id="registerHouseMap" class="house-location-picker rounded border" role="application" aria-label="Choose boarding-house location on the map" style="height: 300px; background: #eef2f6;"></div>
+                        <input type="hidden" name="latitude" value="">
+                        <input type="hidden" name="longitude" value="">
+                        <div class="form-text house-location-readout" aria-live="polite">No map location selected yet.</div>
                     </div>
                     <div class="mb-3">
                         <label class="form-label">Description</label>
@@ -175,6 +201,16 @@
                         <textarea class="form-control" name="address" rows="2" required><?php echo htmlspecialchars($boarding_house['address'] ?? ''); ?></textarea>
                     </div>
                     <div class="mb-3">
+                        <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                            <div><label class="form-label fw-semibold mb-1">Pin your boarding-house location</label><div class="small text-muted">Click the map or drag the marker to update the property location.</div></div>
+                            <button type="button" class="btn btn-sm btn-outline-secondary locate-house-button" data-map="editHouseMap"><i class="bi bi-crosshair me-1"></i>Use my location</button>
+                        </div>
+                        <div id="editHouseMap" class="house-location-picker rounded border" role="application" aria-label="Update boarding-house location on the map" style="height: 300px; background: #eef2f6;"></div>
+                        <input type="hidden" name="latitude" value="<?php echo escape($boarding_house['latitude'] ?? ''); ?>">
+                        <input type="hidden" name="longitude" value="<?php echo escape($boarding_house['longitude'] ?? ''); ?>">
+                        <div class="form-text house-location-readout" aria-live="polite">Location coordinates will appear here.</div>
+                    </div>
+                    <div class="mb-3">
                         <label class="form-label">Description</label>
                         <textarea class="form-control" name="description" rows="3"><?php echo htmlspecialchars($boarding_house['description'] ?? ''); ?></textarea>
                     </div>
@@ -212,3 +248,103 @@
     </div>
 </div>
 <?php endif; ?>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+(() => {
+    const campus = [<?php echo $campusLatitude ?? (float)getSystemSetting('campus_lat', CAMPUS_LAT); ?>, <?php echo $campusLongitude ?? (float)getSystemSetting('campus_lng', CAMPUS_LNG); ?>];
+    const savedHouse = <?php
+        $savedLocation = null;
+        if (!empty($boarding_house) && is_numeric($boarding_house['latitude'] ?? null) && is_numeric($boarding_house['longitude'] ?? null)
+            && abs((float)$boarding_house['latitude']) <= 90 && abs((float)$boarding_house['longitude']) <= 180) {
+            $savedLocation = [(float)$boarding_house['latitude'], (float)$boarding_house['longitude']];
+        }
+        echo json_encode($savedLocation, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+    ?>;
+    if (typeof L === 'undefined') {
+        document.querySelectorAll('.house-location-picker, #ownerHouseMap').forEach((element) => {
+            element.textContent = 'Map service is temporarily unavailable. Please reload and try again.';
+        });
+        return;
+    }
+
+    const maps = new Map();
+    const createMap = (element, initialLocation, picker) => {
+        const map = L.map(element, { scrollWheelZoom: false }).setView(initialLocation || campus, picker ? 14 : 16);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution: '&copy; OpenStreetMap contributors'
+        }).addTo(map);
+
+        let marker = null;
+        if (picker) {
+            const form = element.closest('form');
+            const latitudeInput = form.querySelector('input[name="latitude"]');
+            const longitudeInput = form.querySelector('input[name="longitude"]');
+            const readout = form.querySelector('.house-location-readout');
+            const setLocation = (position) => {
+                const latitude = Number(position.lat.toFixed(7));
+                const longitude = Number(position.lng.toFixed(7));
+                latitudeInput.value = latitude;
+                longitudeInput.value = longitude;
+                readout.textContent = 'Selected coordinates: ' + latitude.toFixed(6) + ', ' + longitude.toFixed(6);
+                if (!marker) {
+                    marker = L.marker([latitude, longitude], { draggable: true }).addTo(map);
+                    marker.on('dragend', () => setLocation(marker.getLatLng()));
+                } else {
+                    marker.setLatLng([latitude, longitude]);
+                }
+            };
+
+            if (initialLocation) setLocation({ lat: initialLocation[0], lng: initialLocation[1] });
+            map.on('click', (event) => setLocation(event.latlng));
+            maps.set(element.id, { map, setLocation });
+        } else if (initialLocation) {
+            L.marker(initialLocation).addTo(map).bindPopup('Registered boarding-house location');
+        }
+
+        return map;
+    };
+
+    const ownerMap = document.getElementById('ownerHouseMap');
+    if (ownerMap && savedHouse) createMap(ownerMap, savedHouse, false);
+
+    document.querySelectorAll('.house-location-picker').forEach((element) => {
+        const modal = element.closest('.modal');
+        if (modal) {
+            modal.addEventListener('shown.bs.modal', () => {
+                if (!maps.has(element.id)) {
+                    const form = element.closest('form');
+                    const lat = Number(form.querySelector('input[name="latitude"]').value);
+                    const lng = Number(form.querySelector('input[name="longitude"]').value);
+                    const hasLocation = Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+                    createMap(element, hasLocation ? [lat, lng] : null, true);
+                }
+                window.setTimeout(() => maps.get(element.id).map.invalidateSize(), 100);
+            });
+        }
+    });
+
+    document.querySelectorAll('.locate-house-button').forEach((button) => {
+        button.addEventListener('click', () => {
+            const mapEntry = maps.get(button.dataset.map);
+            if (!mapEntry) return;
+            if (!navigator.geolocation) {
+                window.alert('Location services are not available in this browser. You can still click or drag the map pin.');
+                return;
+            }
+            button.disabled = true;
+            navigator.geolocation.getCurrentPosition((position) => {
+                const point = { lat: position.coords.latitude, lng: position.coords.longitude };
+                mapEntry.map.setView([point.lat, point.lng], 17);
+                mapEntry.setLocation(point);
+                button.disabled = false;
+            }, () => {
+                window.alert('Could not access your location. Allow location access or select the pin manually.');
+                button.disabled = false;
+            }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+        });
+    });
+})();
+</script>

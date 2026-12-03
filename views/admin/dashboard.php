@@ -17,7 +17,7 @@
                 </div>
                 <div>
                     <h6 class="text-muted mb-1">Total Students</h6>
-                    <h3 class="mb-0"><?php echo $stats['total_students']; ?></h3>
+                    <h3 class="mb-0" data-stat-key="total_students"><?php echo $stats['total_students']; ?></h3>
                 </div>
             </div>
         </div>
@@ -31,7 +31,7 @@
                 </div>
                 <div>
                     <h6 class="text-muted mb-1">Accredited Houses</h6>
-                    <h3 class="mb-0"><?php echo $stats['total_boarding_houses']; ?></h3>
+                    <h3 class="mb-0" data-stat-key="total_boarding_houses"><?php echo $stats['total_boarding_houses']; ?></h3>
                 </div>
             </div>
         </div>
@@ -45,7 +45,7 @@
                 </div>
                 <div>
                     <h6 class="text-muted mb-1">Pending Approvals</h6>
-                    <h3 class="mb-0"><?php echo $stats['pending_accreditations']; ?></h3>
+                    <h3 class="mb-0" data-stat-key="pending_accreditations"><?php echo $stats['pending_accreditations']; ?></h3>
                 </div>
             </div>
         </div>
@@ -59,7 +59,7 @@
                 </div>
                 <div>
                     <h6 class="text-muted mb-1">Active Tenants</h6>
-                    <h3 class="mb-0"><?php echo $stats['active_reservations']; ?></h3>
+                    <h3 class="mb-0" data-stat-key="active_reservations"><?php echo $stats['active_reservations']; ?></h3>
                 </div>
             </div>
         </div>
@@ -76,7 +76,7 @@
                 </div>
                 <div>
                     <h6 class="text-muted mb-1">Total Reservations</h6>
-                    <h3 class="mb-0"><?php echo $stats['total_reservations']; ?></h3>
+                    <h3 class="mb-0" data-stat-key="total_reservations"><?php echo $stats['total_reservations']; ?></h3>
                 </div>
             </div>
         </div>
@@ -90,7 +90,7 @@
                 </div>
                 <div>
                     <h6 class="text-muted mb-1">Pending Reservations</h6>
-                    <h3 class="mb-0"><?php echo $stats['pending_reservations']; ?></h3>
+                    <h3 class="mb-0" data-stat-key="pending_reservations"><?php echo $stats['pending_reservations']; ?></h3>
                 </div>
             </div>
         </div>
@@ -104,7 +104,7 @@
                 </div>
                 <div>
                     <h6 class="text-muted mb-1">Total Payments</h6>
-                    <h3 class="mb-0"><?php echo $stats['total_payments']; ?></h3>
+                    <h3 class="mb-0" data-stat-key="total_payments"><?php echo $stats['total_payments']; ?></h3>
                 </div>
             </div>
         </div>
@@ -118,7 +118,7 @@
                 </div>
                 <div>
                     <h6 class="text-muted mb-1">Overdue Payments</h6>
-                    <h3 class="mb-0"><?php echo $stats['overdue_payments']; ?></h3>
+                    <h3 class="mb-0" data-stat-key="overdue_payments"><?php echo $stats['overdue_payments']; ?></h3>
                 </div>
             </div>
         </div>

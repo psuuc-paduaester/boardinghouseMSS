@@ -78,3 +78,45 @@
         </div>
     </div>
 </div>
+
+<?php if (is_numeric($boarding_house['latitude'] ?? null) && is_numeric($boarding_house['longitude'] ?? null)
+    && abs((float)$boarding_house['latitude']) <= 90 && abs((float)$boarding_house['longitude']) <= 180): ?>
+<div class="card mt-4">
+    <div class="card-header bg-white d-flex justify-content-between align-items-center gap-2">
+        <h5 class="mb-0"><i class="bi bi-map me-2"></i>Location</h5>
+        <a class="btn btn-sm btn-outline-primary" target="_blank" rel="noopener noreferrer" href="https://www.openstreetmap.org/?mlat=<?php echo rawurlencode((string)$boarding_house['latitude']); ?>&amp;mlon=<?php echo rawurlencode((string)$boarding_house['longitude']); ?>#map=17/<?php echo rawurlencode((string)$boarding_house['latitude']); ?>/<?php echo rawurlencode((string)$boarding_house['longitude']); ?>">
+            <i class="bi bi-signpost-2 me-1"></i>Directions
+        </a>
+    </div>
+    <div class="card-body">
+        <div id="boardingHouseDetailMap" role="application" aria-label="Map showing <?php echo escape($boarding_house['name']); ?>" class="rounded border" style="height: 340px; background: #eef2f6;"></div>
+        <?php if (!empty($boarding_house['distance_from_campus'])): ?>
+        <small class="text-muted d-block mt-2">Approximately <?php echo number_format((float)$boarding_house['distance_from_campus'], 1); ?> km from campus.</small>
+        <?php endif; ?>
+    </div>
+</div>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+(() => {
+    const mapElement = document.getElementById('boardingHouseDetailMap');
+    if (!mapElement) return;
+    if (typeof L === 'undefined') {
+        mapElement.textContent = 'Map service is temporarily unavailable.';
+        return;
+    }
+    const point = [<?php echo (float)$boarding_house['latitude']; ?>, <?php echo (float)$boarding_house['longitude']; ?>];
+    const map = L.map(mapElement, { scrollWheelZoom: false }).setView(point, 16);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+    const marker = L.marker(point).addTo(map);
+    const popup = document.createElement('strong');
+    popup.textContent = <?php echo json_encode((string)$boarding_house['name'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+    marker.bindPopup(popup);
+})();
+</script>
+<?php else: ?>
+<div class="alert alert-info mt-4"><i class="bi bi-geo-alt me-2"></i>This boarding house has not added a map location yet.</div>
+<?php endif; ?>

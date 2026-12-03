@@ -81,12 +81,12 @@
                     <h6>Change Password (Optional)</h6>
                     <div class="mb-3">
                         <label class="form-label">New Password (leave blank to keep current)</label>
-                        <input type="password" name="new_password" class="form-control">
+                        <input type="password" name="new_password" class="form-control" minlength="8" autocomplete="new-password">
                     </div>
                     
                     <div class="mb-3">
                         <label class="form-label">Confirm New Password</label>
-                        <input type="password" name="confirm_password" class="form-control">
+                        <input type="password" name="confirm_password" class="form-control" minlength="8" autocomplete="new-password">
                     </div>
                     
                     <button type="submit" class="btn btn-primary">

@@ -22,6 +22,54 @@
             font-family: 'Inter', sans-serif;
             background-color: var(--bg-light);
         }
+
+        .page-content > * { animation: pageEnter .28s ease-out both; }
+        @keyframes pageEnter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+        :focus-visible { outline: 3px solid rgba(253, 185, 19, .75); outline-offset: 2px; }
+        .modal .modal-content { max-height: calc(100vh - 2rem); }
+        .modal .modal-body { overflow-y: auto; overscroll-behavior: contain; }
+        .app-flash-toast {
+            box-shadow: 0 12px 32px rgba(15, 23, 42, .2);
+            border: 0;
+            border-left: 4px solid currentColor;
+            border-radius: 12px;
+            animation: flashEnter .24s ease-out both;
+        }
+        .app-flash-message { overflow-wrap: anywhere; }
+        @keyframes flashEnter { from { opacity: 0; transform: translate3d(0, -10px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+        .live-clock { font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .site-topbar {
+            background: linear-gradient(110deg, #00264d 0%, #003366 58%, #064477 100%);
+            color: #fff;
+            min-height: 76px;
+            gap: 1rem;
+        }
+        .site-brand-lockup { min-width: 0; line-height: 1.25; }
+        .site-brand-title { color: #ffd54a; font-size: clamp(.88rem, 1.4vw, 1.12rem); font-weight: 700; letter-spacing: .01em; }
+        .site-campus-name { color: rgba(255,255,255,.78); font-size: .75rem; }
+        .site-page-context { border-left: 1px solid rgba(255,255,255,.25); padding-left: 1rem; margin-left: .25rem; }
+        .site-page-title { color: #fff; font-size: .88rem; font-weight: 600; }
+        .site-topbar .live-clock { color: rgba(255,255,255,.72) !important; font-size: .72rem; }
+        .site-topbar .text-dark { color: #fff !important; }
+        .site-topbar .user-name { color: #fff; }
+        .site-topbar .sidebar-toggle { color: #fff; border-color: rgba(255,255,255,.45); }
+        .site-topbar .sidebar-toggle:hover { color: #003366; background: #fff; }
+        .live-update-banner {
+            position: fixed;
+            z-index: 2050;
+            left: 50%;
+            bottom: 1rem;
+            transform: translateX(-50%);
+            width: min(560px, calc(100vw - 2rem));
+            box-shadow: 0 12px 32px rgba(15, 23, 42, .2);
+            animation: flashEnter .2s ease-out both;
+        }
+        @media (max-width: 575.98px) {
+            .app-flash-toast { top: .5rem !important; right: .5rem !important; width: calc(100vw - 1rem) !important; }
+            .site-topbar { padding-left: .75rem !important; padding-right: .75rem !important; }
+            .site-page-context { display: none; }
+            .site-campus-name { font-size: .68rem; }
+        }
         
         h1, h2, h3, h4, h5, h6, .font-heading {
             font-family: 'Poppins', sans-serif;
@@ -139,6 +187,27 @@
             justify-content: center;
             font-weight: 600;
         }
+
+        .sidebar-toggle { display: none; }
+        @media (max-width: 991.98px) {
+            .sidebar-toggle { display: inline-flex; }
+            .sidebar { display: none !important; }
+            .sidebar.mobile-open {
+                display: block !important;
+                position: fixed;
+                z-index: 1060;
+                inset: 0 auto 0 0;
+                width: min(84vw, 320px);
+                min-height: 100vh;
+                overflow-y: auto;
+            }
+            .col-md-9.col-lg-10.ms-auto { width: 100%; }
+            .page-content { padding: 1rem !important; }
+            .table-responsive > .table { min-width: 720px; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+        }
     </style>
 </head>
 <body>
@@ -147,9 +216,12 @@
             <?php 
             $userRole = $_SESSION['user_role'] ?? '';
             $userProfile = getUserProfile();
+            $currentRoute = trim((string)($_GET['page'] ?? ''), '/');
+            $liveChangeVersion = (string)($pageRenderVersion ?? '0');
+            $liveServerTimeMs = (int)round(microtime(true) * 1000);
             ?>
             <!-- Sidebar -->
-            <div class="col-md-3 col-lg-2 sidebar p-3">
+            <div class="col-md-3 col-lg-2 sidebar p-3" id="appSidebar">
                 <div class="text-center mb-4">
                     <h5 class="text-white font-heading">BHMSS</h5>
                     <small class="text-white-50">Boarding House Management</small>
@@ -272,6 +344,11 @@
                         </a>
                     </li>
                     <li class="nav-item">
+                        <a class="nav-link" href="<?php echo BASE_URL; ?>/student/feedback">
+                            <i class="bi bi-chat-dots"></i> Feedback
+                        </a>
+                    </li>
+                    <li class="nav-item">
                         <a class="nav-link" href="<?php echo BASE_URL; ?>/student/profile">
                             <i class="bi bi-person"></i> Profile
                         </a>
@@ -292,38 +369,100 @@
             <!-- Main Content -->
             <div class="col-md-9 col-lg-10 ms-auto">
                 <!-- Top Header -->
-                <div class="bg-white py-3 px-4 d-flex justify-content-between align-items-center shadow-sm">
-                    <h5 class="mb-0 font-heading"><?php echo $title ?? 'Dashboard'; ?></h5>
+                <div class="site-topbar py-3 px-4 d-flex justify-content-between align-items-center shadow-sm">
+                    <div class="d-flex align-items-center gap-2">
+                        <button class="btn btn-outline-primary btn-sm sidebar-toggle" type="button" id="sidebarToggle" aria-controls="appSidebar" aria-expanded="false" aria-label="Open navigation menu">
+                            <i class="bi bi-list fs-5"></i>
+                        </button>
+                        <div class="site-brand-lockup">
+                            <div class="site-brand-title">Boarding House Management and Security System</div>
+                            <div class="site-campus-name">Pangasinan State University Asingan Campus</div>
+                        </div>
+                        <div class="site-page-context">
+                            <div class="site-page-title"><?php echo escape($title ?? 'Dashboard'); ?></div>
+                            <time id="liveClock" class="live-clock small d-block" datetime="<?php echo escape(date(DATETIME_FORMAT)); ?>" aria-label="Current time in Manila">
+                                <?php echo escape(date('D, M j · g:i:s A')); ?>
+                            </time>
+                        </div>
+                    </div>
                     
                     <div class="d-flex align-items-center gap-3">
                         <!-- Notifications -->
-                        <div class="dropdown">
-                            <a class="position-relative text-dark" href="#" role="button" data-bs-toggle="dropdown">
+                        <div class="dropdown" id="notificationCenter">
+                            <button class="btn btn-link position-relative text-dark p-1" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Open notifications">
                                 <i class="bi bi-bell fs-5"></i>
                                 <?php $notifCount = getUnreadNotificationsCount(); ?>
-                                <?php if ($notifCount > 0): ?>
-                                <span class="notification-badge"><?php echo $notifCount; ?></span>
-                                <?php endif; ?>
-                            </a>
-                            <div class="dropdown-menu dropdown-menu-end" style="width: 300px;">
-                                <div class="p-2 border-bottom">
+                                <span class="notification-badge" <?php echo $notifCount > 0 ? '' : 'style="display:none"'; ?>><?php echo $notifCount > 9 ? '9+' : $notifCount; ?></span>
+                            </button>
+                            <?php $notifications = getNotifications(10); ?>
+                            <div class="dropdown-menu dropdown-menu-end p-0" style="width: min(360px, calc(100vw - 2rem)); max-height: min(70vh, 560px); overflow-y: auto;">
+                                <div class="p-3 border-bottom d-flex justify-content-between align-items-center gap-2">
                                     <strong>Notifications</strong>
-                                </div>
-                                <div style="max-height: 300px; overflow-y: auto;">
-                                    <?php $notifications = getNotifications(5); ?>
-                                    <?php if (empty($notifications)): ?>
-                                    <div class="p-3 text-center text-muted">No notifications</div>
-                                    <?php else: ?>
-                                    <?php foreach ($notifications as $notif): ?>
-                                    <div class="dropdown-item text-wrap">
-                                        <small class="text-muted"><?php echo timeAgo($notif['created_at']); ?></small>
-                                        <div><?php echo escape($notif['title']); ?></div>
-                                        <small class="text-muted"><?php echo escape(mb_substr((string)$notif['message'], 0, 50)); ?><?php echo mb_strlen((string)$notif['message']) > 50 ? '…' : ''; ?></small>
-                                    </div>
-                                    <?php endforeach; ?>
+                                    <?php if ($notifCount > 0): ?>
+                                    <form method="POST" action="<?php echo BASE_URL; ?>/index.php?page=<?php echo urlencode($currentRoute); ?>" class="m-0">
+                                        <input type="hidden" name="form_action" value="mark_all_notifications_read">
+                                        <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
+                                        <button type="submit" class="btn btn-sm btn-link p-0">Mark all read</button>
+                                    </form>
                                     <?php endif; ?>
                                 </div>
+                                <?php if (empty($notifications)): ?>
+                                <div class="p-4 text-center text-muted"><i class="bi bi-bell-slash fs-3 d-block mb-2"></i>No notifications yet</div>
+                                <?php else: ?>
+                                <div class="list-group list-group-flush">
+                                    <?php foreach ($notifications as $notif): ?>
+                                    <button type="button" class="list-group-item list-group-item-action text-start px-3 py-3" data-bs-toggle="modal" data-bs-target="#notificationDetail<?php echo intval($notif['id']); ?>">
+                                        <div class="d-flex justify-content-between align-items-start gap-2">
+                                            <span class="fw-semibold text-break"><?php echo escape($notif['title']); ?></span>
+                                            <?php if (empty($notif['is_read'])): ?><span class="badge bg-primary flex-shrink-0">New</span><?php endif; ?>
+                                        </div>
+                                        <small class="text-muted d-block mt-1"><?php echo escape(timeAgo($notif['created_at'])); ?></small>
+                                        <span class="small text-muted d-block text-break"><?php echo escape(mb_substr((string)$notif['message'], 0, 85)); ?><?php echo mb_strlen((string)$notif['message']) > 85 ? '…' : ''; ?></span>
+                                    </button>
+                                    <?php endforeach; ?>
+                                </div>
+                                <?php endif; ?>
                             </div>
+                            <?php foreach ($notifications as $notif): ?>
+                            <?php
+                            $notificationLink = trim((string)($notif['link'] ?? ''));
+                            $notificationLinkIsInternal = $notificationLink !== '' && !preg_match('/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i', $notificationLink);
+                            ?>
+                            <div class="modal fade" id="notificationDetail<?php echo intval($notif['id']); ?>" tabindex="-1" aria-hidden="true">
+                                <div class="modal-dialog modal-dialog-centered">
+                                    <div class="modal-content">
+                                        <div class="modal-header">
+                                            <h5 class="modal-title"><?php echo escape($notif['title']); ?></h5>
+                                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                                        </div>
+                                        <div class="modal-body">
+                                            <div class="small text-muted mb-3"><i class="bi bi-clock me-1"></i><?php echo escape(date('M j, Y g:i A', strtotime($notif['created_at']))); ?> · <?php echo empty($notif['is_read']) ? 'Unread' : 'Read'; ?></div>
+                                            <div class="text-break"><?php echo nl2br(escape($notif['message'])); ?></div>
+                                            <?php if ($notificationLinkIsInternal): ?>
+                                            <a class="btn btn-primary mt-3" href="<?php echo escape($notificationLink); ?>">Open related page</a>
+                                            <?php endif; ?>
+                                        </div>
+                                        <div class="modal-footer justify-content-between">
+                                            <?php if (empty($notif['is_read'])): ?>
+                                            <form method="POST" action="<?php echo BASE_URL; ?>/index.php?page=<?php echo urlencode($currentRoute); ?>" class="m-0">
+                                                <input type="hidden" name="form_action" value="mark_notification_read">
+                                                <input type="hidden" name="notification_id" value="<?php echo intval($notif['id']); ?>">
+                                                <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
+                                                <button type="submit" class="btn btn-outline-primary">Mark as read</button>
+                                            </form>
+                                            <?php else: ?><span></span><?php endif; ?>
+                                            <form method="POST" action="<?php echo BASE_URL; ?>/index.php?page=<?php echo urlencode($currentRoute); ?>" class="m-0" onsubmit="return confirmDelete('Remove this notification?')">
+                                                <input type="hidden" name="form_action" value="delete_notification">
+                                                <input type="hidden" name="notification_id" value="<?php echo intval($notif['id']); ?>">
+                                                <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
+                                                <button type="submit" class="btn btn-outline-danger">Delete</button>
+                                            </form>
+                                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <?php endforeach; ?>
                         </div>
                         
                         <!-- User Menu -->
@@ -338,7 +477,7 @@
                                     echo $initial;
                                     ?>
                                 </div>
-                                <span class="d-none d-md-inline">
+                                <span class="user-name d-none d-md-inline">
                                     <?php 
                                     if ($userProfile) {
                                         echo escape($userProfile['first_name'] ?? 'User');
@@ -367,11 +506,173 @@
                 </div>
                 
                 <!-- Page Content -->
-                <div class="p-4">
+                <div class="p-4 page-content" data-change-version="<?php echo escape($liveChangeVersion); ?>">
                 
 <!-- Real-time Auto-Refresh JavaScript -->
 <script>
 const REFRESH_INTERVAL = 30000; // 30 seconds
+const CHANGE_POLL_INTERVAL = 5000;
+
+function updateLiveClock() {
+    const clock = document.getElementById('liveClock');
+    if (!clock) return;
+    const serverOffset = Number(clock.dataset.serverOffset || 0);
+    const now = new Date(Date.now() + serverOffset);
+    clock.dateTime = now.toISOString();
+    clock.textContent = new Intl.DateTimeFormat('en-PH', {
+        timeZone: 'Asia/Manila', weekday: 'short', month: 'short', day: 'numeric',
+        hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true
+    }).format(now);
+}
+
+let lastObservedChangeVersion = <?php echo json_encode($liveChangeVersion); ?>;
+let hasPendingPageRefresh = false;
+let liveRefreshBanner = null;
+let isRefreshingPageData = false;
+window.bhmssLoadedScriptUrls = window.bhmssLoadedScriptUrls || new Set(Array.from(document.scripts).map((script) => script.src).filter(Boolean));
+
+function pageHasUnsavedChanges() {
+    return !!document.querySelector('form[data-live-dirty="true"]')
+        || !!document.querySelector('.modal.show')
+        || !!document.querySelector('[contenteditable="true"][data-live-dirty="true"]');
+}
+
+function showLiveRefreshBanner(message, allowManualRefresh) {
+    if (!liveRefreshBanner) {
+        liveRefreshBanner = document.createElement('div');
+        liveRefreshBanner.className = 'alert alert-info live-update-banner d-flex align-items-center justify-content-between gap-3 mb-0';
+        liveRefreshBanner.setAttribute('role', 'status');
+        liveRefreshBanner.setAttribute('aria-live', 'polite');
+        const text = document.createElement('span');
+        text.className = 'live-update-text';
+        liveRefreshBanner.appendChild(text);
+        const refreshButton = document.createElement('button');
+        refreshButton.type = 'button';
+        refreshButton.className = 'btn btn-sm btn-primary flex-shrink-0';
+        refreshButton.textContent = 'Update data now';
+        refreshButton.addEventListener('click', refreshPageData);
+        liveRefreshBanner.appendChild(refreshButton);
+        document.body.appendChild(liveRefreshBanner);
+    }
+    liveRefreshBanner.querySelector('.live-update-text').textContent = message;
+    liveRefreshBanner.querySelector('button').hidden = !allowManualRefresh;
+}
+
+function refreshPageWhenSafe() {
+    if (!hasPendingPageRefresh) return;
+    if (pageHasUnsavedChanges()) {
+        showLiveRefreshBanner('Updates are available. Finish or reset your current form to update safely.', true);
+        return;
+    }
+    showLiveRefreshBanner('Updates detected. Updating this page’s data…', false);
+    window.setTimeout(refreshPageData, 350);
+}
+
+async function executeRefreshedPageScripts(scripts) {
+    for (const original of scripts) {
+        if (original.textContent.includes('const REFRESH_INTERVAL')) continue;
+        if (original.src) {
+            const source = original.src;
+            if (window.bhmssLoadedScriptUrls.has(source) || (window.L && /leaflet\.js(?:$|\?)/.test(source))) continue;
+            await new Promise((resolve) => {
+                const script = document.createElement('script');
+                Array.from(original.attributes).forEach((attribute) => script.setAttribute(attribute.name, attribute.value));
+                script.onload = resolve;
+                script.onerror = resolve;
+                document.body.appendChild(script);
+                window.bhmssLoadedScriptUrls.add(source);
+            });
+            continue;
+        }
+
+        const script = document.createElement('script');
+        Array.from(original.attributes).forEach((attribute) => script.setAttribute(attribute.name, attribute.value));
+        script.textContent = original.textContent;
+        document.body.appendChild(script);
+        script.remove();
+    }
+}
+
+async function refreshPageData() {
+    if (!hasPendingPageRefresh || isRefreshingPageData) return;
+    if (pageHasUnsavedChanges()) {
+        showLiveRefreshBanner('Updates are available. Finish or reset your current form to update safely.', true);
+        return;
+    }
+
+    isRefreshingPageData = true;
+    showLiveRefreshBanner('Loading the latest data…', false);
+    try {
+        const response = await fetch(window.location.href, {
+            cache: 'no-store',
+            credentials: 'same-origin',
+            headers: { 'Accept': 'text/html', 'X-Requested-With': 'XMLHttpRequest' }
+        });
+        if (!response.ok) throw new Error('Page data request failed');
+
+        const parsedPage = new DOMParser().parseFromString(await response.text(), 'text/html');
+        const currentContent = document.querySelector('.page-content');
+        const incomingContent = parsedPage.querySelector('.page-content');
+        const currentNotificationCenter = document.getElementById('notificationCenter');
+        const incomingNotificationCenter = parsedPage.getElementById('notificationCenter');
+        if (!currentContent || !incomingContent || !currentNotificationCenter || !incomingNotificationCenter) {
+            window.location.assign(window.location.href);
+            return;
+        }
+        if (pageHasUnsavedChanges()) {
+            refreshPageWhenSafe();
+            return;
+        }
+
+        const pageScripts = Array.from(incomingContent.querySelectorAll('script'));
+        pageScripts.forEach((script) => script.remove());
+
+        document.querySelectorAll('.modal[data-live-page-modal="true"]').forEach((modal) => modal.remove());
+        document.querySelectorAll('.modal[id^="notificationDetail"]').forEach((modal) => modal.remove());
+
+        currentContent.replaceChildren(...Array.from(incomingContent.childNodes));
+        currentContent.dataset.changeVersion = incomingContent.dataset.changeVersion || lastObservedChangeVersion;
+        currentNotificationCenter.replaceWith(incomingNotificationCenter);
+        window.attachBhmssModals(currentContent);
+        window.attachBhmssModals(incomingNotificationCenter);
+        await executeRefreshedPageScripts(pageScripts);
+
+        document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach((element) => {
+            bootstrap.Tooltip.getOrCreateInstance(element);
+        });
+
+        lastObservedChangeVersion = String(currentContent.dataset.changeVersion || lastObservedChangeVersion);
+        hasPendingPageRefresh = false;
+        if (liveRefreshBanner) liveRefreshBanner.remove();
+        liveRefreshBanner = null;
+        refreshDashboardStats();
+        refreshNotifications();
+    } catch (error) {
+        showLiveRefreshBanner('Could not update this data right now. We’ll retry automatically.', true);
+    } finally {
+        isRefreshingPageData = false;
+    }
+}
+
+async function checkForLiveChanges() {
+    if (document.visibilityState !== 'visible' || !navigator.onLine) return;
+    try {
+        const response = await fetch('<?php echo BASE_URL; ?>/index.php?page=api/change-version', {
+            cache: 'no-store',
+            credentials: 'same-origin',
+            headers: { 'Accept': 'application/json' }
+        });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (data.version !== undefined && String(data.version) !== String(lastObservedChangeVersion)) {
+            lastObservedChangeVersion = String(data.version);
+            hasPendingPageRefresh = true;
+            refreshPageWhenSafe();
+        }
+    } catch (error) {
+        // Keep the current page usable when the network or live-update endpoint is unavailable.
+    }
+}
 
 function refreshDashboardStats() {
     const userRole = '<?php echo $userRole; ?>';
@@ -398,33 +699,15 @@ function refreshDashboardStats() {
 }
 
 function updateDashboardUI(data, userRole) {
-    const mappings = {
-        'admin': {
-            'total_students': '.stat-card:has(h6:contains("Total Students")) h3',
-            'total_boarding_houses': '.stat-card:has(h6:contains("Accredited")) h3',
-            'pending_accreditations': '.stat-card:has(h6:contains("Pending")) h3',
-            'active_reservations': '.stat-card:has(h6:contains("Active Tenants")) h3',
-            'total_reservations': '.stat-card:has(h6:contains("Total Reservations")) h3',
-            'pending_reservations': '.stat-card:has(h6:contains("Pending Reservations")) h3',
-            'total_payments': '.stat-card:has(h6:contains("Total Payments")) h3',
-            'overdue_payments': '.stat-card:has(h6:contains("Overdue")) h3'
+    document.querySelectorAll('[data-stat-key]').forEach(function(element) {
+        const key = element.dataset.statKey;
+        if (Object.prototype.hasOwnProperty.call(data, key)) {
+            const value = Number(data[key]);
+            element.textContent = element.dataset.statFormat === 'currency'
+                ? new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', maximumFractionDigits: 2 }).format(Number.isFinite(value) ? value : 0)
+                : data[key];
         }
-    };
-    
-    if (mappings[userRole]) {
-        // Update stats using the h3 elements directly
-        const statCards = document.querySelectorAll('.stat-card h3');
-        if (userRole === 'admin' && statCards.length >= 8) {
-            if (data.total_students !== undefined) statCards[0].textContent = data.total_students;
-            if (data.total_boarding_houses !== undefined) statCards[1].textContent = data.total_boarding_houses;
-            if (data.pending_accreditations !== undefined) statCards[2].textContent = data.pending_accreditations;
-            if (data.active_reservations !== undefined) statCards[3].textContent = data.active_reservations;
-            if (data.total_reservations !== undefined) statCards[4].textContent = data.total_reservations;
-            if (data.pending_reservations !== undefined) statCards[5].textContent = data.pending_reservations;
-            if (data.total_payments !== undefined) statCards[6].textContent = data.total_payments;
-            if (data.overdue_payments !== undefined) statCards[7].textContent = data.overdue_payments;
-        }
-    }
+    });
 }
 
 function refreshNotifications() {
@@ -447,9 +730,61 @@ function refreshNotifications() {
 }
 
 document.addEventListener('DOMContentLoaded', function() {
+    const liveClock = document.getElementById('liveClock');
+    if (liveClock) {
+        liveClock.dataset.serverOffset = String(<?php echo $liveServerTimeMs; ?> - Date.now());
+        updateLiveClock();
+        window.setInterval(updateLiveClock, 1000);
+    }
+
+    document.addEventListener('input', function(event) {
+        const form = event.target.closest('form');
+        if (form) form.dataset.liveDirty = 'true';
+    }, true);
+    document.addEventListener('change', function(event) {
+        const form = event.target.closest('form');
+        if (form) form.dataset.liveDirty = 'true';
+    }, true);
+    document.addEventListener('reset', function(event) {
+        const form = event.target;
+        window.setTimeout(function() {
+            delete form.dataset.liveDirty;
+            refreshPageWhenSafe();
+        }, 0);
+    }, true);
+    document.addEventListener('hidden.bs.modal', refreshPageWhenSafe);
+
+    const currentRoute = <?php echo json_encode($currentRoute); ?>;
+    document.querySelectorAll('#appSidebar .nav-link[href]').forEach(function(link) {
+        try {
+            const linkPath = new URL(link.href, window.location.href).pathname.replace(/\/$/, '');
+            if (currentRoute && linkPath.endsWith('/' + currentRoute)) {
+                link.classList.add('active');
+                link.setAttribute('aria-current', 'page');
+            }
+        } catch (error) {}
+    });
+
+    const sidebar = document.getElementById('appSidebar');
+    const sidebarToggle = document.getElementById('sidebarToggle');
+    if (sidebar && sidebarToggle) {
+        sidebarToggle.addEventListener('click', function() {
+            const isOpen = sidebar.classList.toggle('mobile-open');
+            sidebarToggle.setAttribute('aria-expanded', String(isOpen));
+            sidebarToggle.setAttribute('aria-label', isOpen ? 'Close navigation menu' : 'Open navigation menu');
+        });
+        sidebar.querySelectorAll('a.nav-link').forEach(function(link) {
+            link.addEventListener('click', function() {
+                sidebar.classList.remove('mobile-open');
+                sidebarToggle.setAttribute('aria-expanded', 'false');
+            });
+        });
+    }
     refreshDashboardStats();
     refreshNotifications();
+    checkForLiveChanges();
     setInterval(refreshDashboardStats, REFRESH_INTERVAL);
     setInterval(refreshNotifications, REFRESH_INTERVAL);
+    setInterval(checkForLiveChanges, CHANGE_POLL_INTERVAL);
 });
 </script>
