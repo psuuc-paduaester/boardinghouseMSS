@@ -1206,7 +1206,8 @@ Use these accounts for testing:
 1. Create database in MySQL
 2. Import `database/schema.sql` into a newly created, empty database. The schema does not drop an existing database; imports into a database with existing BHMSS tables will fail rather than overwrite data.
 3. Configure database access using `BHMSS_DB_HOST`, `BHMSS_DB_NAME`, `BHMSS_DB_USER`, and `BHMSS_DB_PASS` environment variables. Set `BHMSS_BASE_URL` when the detected host/script path is not the public URL.
-   For an existing installation, back up the database and run `database/migrations/20261204_finalize_runtime_fields.sql` once before deploying; it adds payment balances, owner broadcast targeting, and default security settings.
+   For an existing installation, back up the database and run `database/migrations/20261204_finalize_runtime_fields.sql` (if not previously applied), then `database/migrations/20261204_payment_review_and_cancellation.sql`, `database/migrations/20261204_payment_penalties.sql`, and `database/migrations/20261204_admin_owner_billing.sql` once each. These add payment balances, owner broadcast targeting, payment review fields, cancellation status support, payment penalty audit fields, and student/owner billing targets.
+   The PHP process also needs write access to `storage/payment_documents/`; keep that directory private (direct HTTP access is denied) and do not make it world-writable.
 
 ### Step 4: Update Configuration
 Set environment variables in the web-server/PHP-FPM configuration (do not commit credentials). Error display is disabled by default; review the PHP error log after deployment.

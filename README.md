@@ -154,6 +154,8 @@ BHMSS/
    - Place the BHMSS folder in your web server's htdocs folder
    - Access: http://localhost/BHMSS
 
+For an existing database, back it up and run `database/migrations/20261204_finalize_runtime_fields.sql` (if not already applied), followed by `database/migrations/20261204_payment_review_and_cancellation.sql`, `database/migrations/20261204_payment_penalties.sql`, and `database/migrations/20261204_admin_owner_billing.sql` once each. The payment-upload folder at `storage/payment_documents/` must be writable by PHP; direct HTTP access to it is blocked. Admin charges and penalty actions are recorded in activity logs; a penalty cannot be cancelled after any collected amount has been allocated to it.
+
 ---
 
 ## Default Login Credentials

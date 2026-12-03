@@ -300,10 +300,10 @@ function getOwnerStatsAPI($boardingHouseId) {
     $result = $db->single("SELECT COUNT(*) as count FROM rooms WHERE boarding_house_id = :bh_id AND is_available = 1 AND current_occupancy < capacity", ['bh_id' => $boardingHouseId]);
     $stats['available_rooms'] = $result['count'] ?? 0;
     
-    $result = $db->single("SELECT COALESCE(SUM(amount_paid), 0) as total FROM payments WHERE boarding_house_id = :bh_id AND status = 'paid' AND YEAR(paid_date) = YEAR(CURDATE()) AND MONTH(paid_date) = MONTH(CURDATE())", ['bh_id' => $boardingHouseId]);
+    $result = $db->single("SELECT COALESCE(SUM(amount_paid), 0) as total FROM payments WHERE boarding_house_id = :bh_id AND target_role = 'student' AND status = 'paid' AND YEAR(paid_date) = YEAR(CURDATE()) AND MONTH(paid_date) = MONTH(CURDATE())", ['bh_id' => $boardingHouseId]);
     $stats['monthly_revenue'] = $result['total'] ?? 0;
     
-    $result = $db->single("SELECT COUNT(*) as count FROM payments WHERE boarding_house_id = :bh_id AND status IN ('unpaid', 'partial', 'overdue')", ['bh_id' => $boardingHouseId]);
+    $result = $db->single("SELECT COUNT(*) as count FROM payments WHERE boarding_house_id = :bh_id AND target_role = 'student' AND status IN ('unpaid', 'partial', 'overdue')", ['bh_id' => $boardingHouseId]);
     $stats['pending_payments'] = $result['count'] ?? 0;
     
     return $stats;
@@ -329,13 +329,13 @@ function getStudentStatsAPI($studentId) {
     $result = $db->single("SELECT COUNT(*) as count FROM reservations WHERE student_id = :student_id AND status = 'pending'", ['student_id' => $studentId]);
     $stats['pending_reservations'] = $result['count'] ?? 0;
     
-    $result = $db->single("SELECT COUNT(*) as count FROM payments WHERE student_id = :student_id", ['student_id' => $studentId]);
+    $result = $db->single("SELECT COUNT(*) as count FROM payments WHERE student_id = :student_id AND approval_status = 'approved'", ['student_id' => $studentId]);
     $stats['total_payments'] = $result['count'] ?? 0;
     
-    $result = $db->single("SELECT COALESCE(SUM(GREATEST(amount - amount_paid, 0)), 0) as total FROM payments WHERE student_id = :student_id AND status IN ('unpaid', 'partial', 'overdue')", ['student_id' => $studentId]);
+    $result = $db->single("SELECT COALESCE(SUM(GREATEST(amount + penalty_amount - amount_paid, 0)), 0) as total FROM payments WHERE student_id = :student_id AND approval_status = 'approved' AND status IN ('unpaid', 'partial', 'overdue')", ['student_id' => $studentId]);
     $stats['balance'] = $result['total'] ?? 0;
     
-    $result = $db->single("SELECT COUNT(*) as count FROM payments WHERE student_id = :student_id AND status = 'overdue'", ['student_id' => $studentId]);
+    $result = $db->single("SELECT COUNT(*) as count FROM payments WHERE student_id = :student_id AND approval_status = 'approved' AND status = 'overdue'", ['student_id' => $studentId]);
     $stats['overdue_payments'] = $result['count'] ?? 0;
     
     return $stats;

@@ -243,13 +243,29 @@ class Reservation {
     /**
      * Cancel reservation
      */
-    public function cancel($id) {
+    public function cancel($id, $studentId = null) {
         $this->db->beginTransaction();
         try {
             $this->db->query("SELECT * FROM {$this->table} WHERE id = :id FOR UPDATE");
             $this->db->bind('id', $id);
             $reservation = $this->db->single();
             if (!$reservation || !in_array($reservation['status'], ['pending', 'approved'], true)) {
+                $this->db->rollBack();
+                return false;
+            }
+
+            if ($studentId !== null) {
+                if ((int)$reservation['student_id'] !== (int)$studentId
+                    || ($reservation['status'] === 'approved' && $reservation['move_in_date'] <= date('Y-m-d'))) {
+                    $this->db->rollBack();
+                    return false;
+                }
+            }
+
+            $this->db->query('SELECT COALESCE(SUM(amount_paid), 0) AS total_paid FROM payments WHERE reservation_id = :reservation_id');
+            $this->db->bind('reservation_id', $id);
+            $paid = $this->db->single();
+            if ((float)($paid['total_paid'] ?? 0) > 0) {
                 $this->db->rollBack();
                 return false;
             }
@@ -268,6 +284,15 @@ class Reservation {
             $this->db->query("UPDATE {$this->table} SET status = 'cancelled' WHERE id = :id");
             $this->db->bind('id', $id);
             if (!$this->db->execute() || $this->db->rowCount() !== 1) {
+                $this->db->rollBack();
+                return false;
+            }
+
+            $this->db->query("UPDATE payments SET status = 'cancelled', approval_status = 'cancelled',
+                              review_notes = 'Reservation cancelled.' WHERE reservation_id = :reservation_id
+                              AND amount_paid = 0 AND status <> 'cancelled'");
+            $this->db->bind('reservation_id', $id);
+            if (!$this->db->execute()) {
                 $this->db->rollBack();
                 return false;
             }

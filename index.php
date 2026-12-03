@@ -74,6 +74,14 @@ $action = $_SERVER['REQUEST_METHOD'] === 'POST' ? sanitize($_POST['action'] ?? '
 $isLoggedIn = isLoggedIn();
 $userRole = $_SESSION['user_role'] ?? '';
 
+if ($isLoggedIn && $userRole === 'student' && !isset($_SESSION['student_id'])) {
+    $studentProfile = (new Student())->getByUserId((int)$_SESSION['user_id']);
+    $_SESSION['student_id'] = (int)($studentProfile['id'] ?? 0);
+} elseif ($isLoggedIn && $userRole === 'owner' && !isset($_SESSION['owner_id'])) {
+    $ownerProfile = (new Owner())->getByUserId((int)$_SESSION['user_id']);
+    $_SESSION['owner_id'] = (int)($ownerProfile['id'] ?? 0);
+}
+
 // Auto-update: Check and update overdue payments on each page load
 $paymentModel = new Payment();
 $paymentModel->updateOverdueStatus();
@@ -258,19 +266,36 @@ if (!empty($action) && !empty($_POST['id']) && validateCSRFToken($_POST['csrf_to
         
         if ($action === 'cancel') {
             $reservation = $resModel->getById($id);
-            if (!$reservation || (int)$reservation['student_id'] !== (int)($_SESSION['student_id'] ?? 0)) {
+            $studentId = (int)($_SESSION['student_id'] ?? 0);
+            if (!$reservation || (int)$reservation['student_id'] !== $studentId) {
                 showMessage('Reservation not found', 'danger');
                 redirect(BASE_URL . '/index.php?page=student/reservations');
             }
-            if ($resModel->cancel($id)) {
+            if ($resModel->cancel($id, $studentId)) {
                 showMessage('Reservation cancelled!', 'info');
                 logActivity($_SESSION['user_id'], 'cancel_reservation', 'Cancelled reservation #' . $id);
+
+                $boardingHouse = (new BoardingHouse())->getById($reservation['boarding_house_id']);
+                $owner = $boardingHouse ? (new Owner())->getById($boardingHouse['owner_id']) : null;
+                if ($owner) {
+                    (new Notification())->send($owner['user_id'], 'Reservation Cancelled', 'A student cancelled reservation #' . $id . '.', 'warning');
+                }
             } else {
-                showMessage('Reservation could not be cancelled in its current state.', 'warning');
+                showMessage('This reservation cannot be cancelled online. Approved reservations must be cancelled before move-in and before any payment is recorded; contact the boarding-house owner otherwise.', 'warning');
             }
         }
         
         redirect(BASE_URL . '/index.php?page=student/reservations');
+    }
+
+    if ($page === 'admin/reservations' && $isLoggedIn && $userRole === 'admin' && $action === 'cancel') {
+        if ((new Reservation())->cancel($id)) {
+            showMessage('Reservation and its unpaid charges were cancelled.', 'success');
+            logActivity($_SESSION['user_id'], 'cancel_reservation', 'Admin cancelled reservation #' . $id);
+        } else {
+            showMessage('Reservation could not be cancelled. Payments may already have been recorded.', 'warning');
+        }
+        redirect(BASE_URL . '/index.php?page=admin/reservations');
     }
 }
 
@@ -582,6 +607,305 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_action'])) {
     }
     
     // Owner record payment
+    if ($formAction === 'submit_payment_request' && $isLoggedIn && $userRole === 'owner') {
+        if (!validateCSRFToken($_POST['csrf_token'] ?? '')) {
+            showMessage('Invalid security token', 'danger');
+            redirect(BASE_URL . '/index.php?page=owner/payments');
+        }
+
+        $reservationId = filter_var($_POST['reservation_id'] ?? null, FILTER_VALIDATE_INT);
+        $amount = filter_var($_POST['amount'] ?? null, FILTER_VALIDATE_FLOAT);
+        $dueDate = is_string($_POST['due_date'] ?? null) ? trim($_POST['due_date']) : '';
+        $paymentType = is_string($_POST['payment_type'] ?? null) ? $_POST['payment_type'] : '';
+        $monthCovered = is_string($_POST['month_covered'] ?? null) ? trim($_POST['month_covered']) : '';
+        $notes = sanitize($_POST['notes'] ?? '');
+        $dueDateObject = DateTime::createFromFormat('!Y-m-d', $dueDate);
+        $dueDateErrors = DateTime::getLastErrors();
+        if (!$reservationId || $amount === false || $amount <= 0 || $amount > 10000000
+            || !$dueDateObject || ($dueDateErrors && ($dueDateErrors['warning_count'] || $dueDateErrors['error_count']))
+            || $dueDateObject->format('Y-m-d') !== $dueDate
+            || !in_array($paymentType, ['monthly', 'deposit', 'advance', 'other'], true)) {
+            showMessage('Enter a valid reservation, amount, payment type, and due date.', 'danger');
+            redirect(BASE_URL . '/index.php?page=owner/payments');
+        }
+        if ($monthCovered !== '') {
+            $monthDate = DateTime::createFromFormat('!Y-m', $monthCovered);
+            $monthErrors = DateTime::getLastErrors();
+            if (!$monthDate || ($monthErrors && ($monthErrors['warning_count'] || $monthErrors['error_count']))
+                || $monthDate->format('Y-m') !== $monthCovered) {
+                showMessage('Enter a valid month covered.', 'danger');
+                redirect(BASE_URL . '/index.php?page=owner/payments');
+            }
+            $monthCovered = $monthDate->format('Y-m-01');
+        } else {
+            $monthCovered = null;
+        }
+
+        $boardingHouse = (new BoardingHouse())->getByOwnerId((int)($_SESSION['owner_id'] ?? 0));
+        $reservation = $reservationId ? (new Reservation())->getById($reservationId) : null;
+        if (!$boardingHouse || !$reservation || (int)$reservation['boarding_house_id'] !== (int)$boardingHouse['id']
+            || $reservation['status'] !== 'approved') {
+            showMessage('Choose an active approved reservation from your boarding house.', 'danger');
+            redirect(BASE_URL . '/index.php?page=owner/payments');
+        }
+
+        $file = $_FILES['payment_document'] ?? null;
+        if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK
+            || !is_uploaded_file($file['tmp_name'] ?? '') || (int)($file['size'] ?? 0) < 1
+            || (int)$file['size'] > UPLOAD_MAX_SIZE) {
+            showMessage('Upload a payment document no larger than 5 MB.', 'danger');
+            redirect(BASE_URL . '/index.php?page=owner/payments');
+        }
+
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        $mime = $finfo->file($file['tmp_name']);
+        $allowedDocuments = [
+            'application/pdf' => 'pdf',
+            'image/jpeg' => 'jpg',
+            'image/png' => 'png',
+            'image/webp' => 'webp'
+        ];
+        if (!isset($allowedDocuments[$mime])) {
+            showMessage('Payment documents must be PDF, JPEG, PNG, or WebP files.', 'danger');
+            redirect(BASE_URL . '/index.php?page=owner/payments');
+        }
+
+        if (!is_dir(PAYMENT_DOCUMENTS_PATH) && !mkdir(PAYMENT_DOCUMENTS_PATH, 0700, true) && !is_dir(PAYMENT_DOCUMENTS_PATH)) {
+            showMessage('Private document storage is unavailable.', 'danger');
+            redirect(BASE_URL . '/index.php?page=owner/payments');
+        }
+        $documentName = bin2hex(random_bytes(16)) . '.' . $allowedDocuments[$mime];
+        $documentPath = PAYMENT_DOCUMENTS_PATH . $documentName;
+        if (!move_uploaded_file($file['tmp_name'], $documentPath)) {
+            showMessage('The payment document could not be saved.', 'danger');
+            redirect(BASE_URL . '/index.php?page=owner/payments');
+        }
+
+        $paymentModel = new Payment();
+        $paymentId = $paymentModel->createOwnerSubmission([
+            'reservation_id' => (int)$reservation['id'],
+            'student_id' => (int)$reservation['student_id'],
+            'boarding_house_id' => (int)$boardingHouse['id'],
+            'amount' => number_format((float)$amount, 2, '.', ''),
+            'payment_type' => $paymentType,
+            'month_covered' => $monthCovered,
+            'due_date' => $dueDate,
+            'receipt_image' => $documentName,
+            'notes' => $notes,
+            'recorded_by' => (int)$_SESSION['user_id']
+        ]);
+        if (!$paymentId) {
+            @unlink($documentPath);
+            showMessage('Payment request could not be submitted.', 'danger');
+            redirect(BASE_URL . '/index.php?page=owner/payments');
+        }
+
+        logActivity($_SESSION['user_id'], 'submit_payment_request', 'Submitted payment request #' . $paymentId . ' for reservation #' . $reservationId);
+        showMessage('Payment request submitted to the administrator for review. The student will see it after approval.', 'success');
+        redirect(BASE_URL . '/index.php?page=owner/payments');
+    }
+
+    if ($formAction === 'review_payment' && $isLoggedIn && $userRole === 'admin') {
+        if (!validateCSRFToken($_POST['csrf_token'] ?? '')) {
+            showMessage('Invalid security token', 'danger');
+            redirect(BASE_URL . '/index.php?page=admin/payments');
+        }
+        $paymentId = filter_var($_POST['payment_id'] ?? null, FILTER_VALIDATE_INT);
+        $decision = is_string($_POST['decision'] ?? null) ? $_POST['decision'] : '';
+        $reviewNotes = sanitize($_POST['review_notes'] ?? '');
+        $paymentModel = new Payment();
+        $payment = $paymentId ? $paymentModel->getById($paymentId) : null;
+        if (!$payment || $payment['approval_status'] !== 'pending'
+            || !$paymentModel->reviewSubmission($paymentId, $decision, (int)$_SESSION['user_id'], $reviewNotes)) {
+            showMessage('Payment request was not found or has already been reviewed.', 'warning');
+            redirect(BASE_URL . '/index.php?page=admin/payments');
+        }
+
+        $student = (new Student())->getById($payment['student_id']);
+        $owner = (new Owner())->getByUserId((int)$payment['recorded_by']);
+        if ($decision === 'approved' && $student) {
+            (new Notification())->send($student['user_id'], 'New Payment Due', 'A payment request for ' . formatCurrency((float)$payment['amount'] + (float)($payment['penalty_amount'] ?? 0)) . ' was approved and is now available in your payments.', 'warning');
+        } elseif ($decision === 'rejected' && $owner) {
+            (new Notification())->send($owner['user_id'], 'Payment Request Rejected', 'Payment request #' . $paymentId . ' was rejected by the administrator.', 'danger');
+        }
+        logActivity($_SESSION['user_id'], $decision . '_payment_request', ucfirst($decision) . ' payment request #' . $paymentId);
+        showMessage('Payment request ' . $decision . '.', 'success');
+        redirect(BASE_URL . '/index.php?page=admin/payments');
+    }
+
+    if ($formAction === 'admin_create_charge' && $isLoggedIn && $userRole === 'admin') {
+        if (!validateCSRFToken($_POST['csrf_token'] ?? '')) {
+            showMessage('Invalid security token', 'danger');
+            redirect(BASE_URL . '/index.php?page=admin/payments');
+        }
+
+        $targetRole = is_string($_POST['target_role'] ?? null) ? $_POST['target_role'] : '';
+        $amount = filter_var($_POST['amount'] ?? null, FILTER_VALIDATE_FLOAT);
+        $dueDate = is_string($_POST['due_date'] ?? null) ? trim($_POST['due_date']) : '';
+        $paymentType = is_string($_POST['payment_type'] ?? null) ? $_POST['payment_type'] : '';
+        $notes = is_string($_POST['notes'] ?? null) ? trim($_POST['notes']) : '';
+        $dueDateObject = DateTime::createFromFormat('!Y-m-d', $dueDate);
+        $dateErrors = DateTime::getLastErrors();
+        if (!in_array($targetRole, ['student', 'owner'], true) || $amount === false || $amount <= 0 || $amount > 10000000
+            || !$dueDateObject || ($dateErrors && ($dateErrors['warning_count'] || $dateErrors['error_count']))
+            || $dueDateObject->format('Y-m-d') !== $dueDate
+            || !in_array($paymentType, ['monthly', 'deposit', 'advance', 'other'], true)
+            || strlen($notes) > 2000) {
+            showMessage('Enter a recipient, positive amount, valid due date, and payment type.', 'danger');
+            redirect(BASE_URL . '/index.php?page=admin/payments');
+        }
+
+        $reservationId = null;
+        $studentId = null;
+        $ownerId = null;
+        $boardingHouseId = null;
+        $recipientLabel = '';
+        if ($targetRole === 'student') {
+            $reservationId = filter_var($_POST['student_reservation_id'] ?? null, FILTER_VALIDATE_INT);
+            $reservation = $reservationId ? (new Reservation())->getById($reservationId) : null;
+            if (!$reservation || $reservation['status'] !== 'approved') {
+                showMessage('Select a student with an approved reservation.', 'danger');
+                redirect(BASE_URL . '/index.php?page=admin/payments');
+            }
+            $studentId = (int)$reservation['student_id'];
+            $boardingHouseId = (int)$reservation['boarding_house_id'];
+            $student = (new Student())->getById($studentId);
+            $recipientLabel = $student ? trim($student['first_name'] . ' ' . $student['last_name']) : 'Student #' . $studentId;
+        } else {
+            $boardingHouseId = filter_var($_POST['owner_boarding_house_id'] ?? null, FILTER_VALIDATE_INT);
+            $boardingHouse = $boardingHouseId ? (new BoardingHouse())->getById($boardingHouseId) : null;
+            if (!$boardingHouse || !(int)$boardingHouse['is_active']) {
+                showMessage('Select an active boarding house for the owner charge.', 'danger');
+                redirect(BASE_URL . '/index.php?page=admin/payments');
+            }
+            $ownerId = (int)$boardingHouse['owner_id'];
+            $owner = (new Owner())->getById($ownerId);
+            $recipientLabel = $owner ? trim($owner['first_name'] . ' ' . $owner['last_name']) : 'Owner #' . $ownerId;
+        }
+
+        $paymentId = (new Payment())->createAdminCharge([
+            'target_role' => $targetRole,
+            'reservation_id' => $reservationId,
+            'student_id' => $studentId,
+            'owner_id' => $ownerId,
+            'boarding_house_id' => $boardingHouseId,
+            'amount' => number_format((float)$amount, 2, '.', ''),
+            'payment_type' => $paymentType,
+            'due_date' => $dueDate,
+            'notes' => $notes,
+            'recorded_by' => (int)$_SESSION['user_id']
+        ]);
+        if (!$paymentId) {
+            showMessage('The charge could not be created.', 'danger');
+            redirect(BASE_URL . '/index.php?page=admin/payments');
+        }
+
+        if ($targetRole === 'student' && $studentId) {
+            $student = (new Student())->getById($studentId);
+            if ($student) {
+                (new Notification())->send($student['user_id'], 'New Payment Due', 'The administrator posted a payment for ' . formatCurrency($amount) . '. Due date: ' . $dueDate . '.', 'warning');
+            }
+        } elseif ($ownerId) {
+            $owner = (new Owner())->getById($ownerId);
+            if ($owner) {
+                (new Notification())->send($owner['user_id'], 'New Payment Due', 'The administrator posted a payment for ' . formatCurrency($amount) . ' to ' . $boardingHouse['name'] . '. Due date: ' . $dueDate . '.', 'warning');
+            }
+        }
+
+        logActivity($_SESSION['user_id'], 'admin_create_charge', 'Created ' . $targetRole . ' charge #' . $paymentId . ' for ' . $recipientLabel . ', amount ' . formatCurrency($amount));
+        showMessage('Payment posted to ' . $recipientLabel . '.', 'success');
+        redirect(BASE_URL . '/index.php?page=admin/payments');
+    }
+
+    if ($formAction === 'admin_record_owner_payment' && $isLoggedIn && $userRole === 'admin') {
+        if (!validateCSRFToken($_POST['csrf_token'] ?? '')) {
+            showMessage('Invalid security token', 'danger');
+            redirect(BASE_URL . '/index.php?page=admin/payments');
+        }
+        $paymentId = filter_var($_POST['payment_id'] ?? null, FILTER_VALIDATE_INT);
+        $amount = filter_var($_POST['amount'] ?? null, FILTER_VALIDATE_FLOAT);
+        $method = sanitize($_POST['payment_method'] ?? 'Cash');
+        $reference = sanitize($_POST['reference_number'] ?? '');
+        $paymentModel = new Payment();
+        $payment = $paymentId ? $paymentModel->getById($paymentId) : null;
+        if (!$payment || $payment['target_role'] !== 'owner' || $payment['approval_status'] !== 'approved'
+            || $amount === false || $amount <= 0
+            || $amount > max(0, $paymentModel->getTotalDue($payment) - (float)$payment['amount_paid'])) {
+            showMessage('Select an outstanding owner charge and enter a valid amount.', 'danger');
+            redirect(BASE_URL . '/index.php?page=admin/payments');
+        }
+        if (!$paymentModel->recordPayment($paymentId, $amount, $method, $reference, 'Owner payment received by administrator')) {
+            showMessage('Payment could not be recorded.', 'danger');
+            redirect(BASE_URL . '/index.php?page=admin/payments');
+        }
+        $owner = (new Owner())->getById((int)$payment['owner_id']);
+        if ($owner) {
+            (new Notification())->send($owner['user_id'], 'Payment Recorded', 'A payment of ' . formatCurrency($amount) . ' was recorded against your admin-issued charge #' . $paymentId . '.', 'success');
+        }
+        logActivity($_SESSION['user_id'], 'record_owner_payment', 'Recorded ' . formatCurrency($amount) . ' against owner charge #' . $paymentId);
+        showMessage('Owner payment recorded.', 'success');
+        redirect(BASE_URL . '/index.php?page=admin/payments');
+    }
+
+    if ($formAction === 'manage_payment_penalty' && $isLoggedIn && $userRole === 'admin') {
+        if (!validateCSRFToken($_POST['csrf_token'] ?? '')) {
+            showMessage('Invalid security token', 'danger');
+            redirect(BASE_URL . '/index.php?page=admin/payments');
+        }
+
+        $paymentId = filter_var($_POST['payment_id'] ?? null, FILTER_VALIDATE_INT);
+        $decision = is_string($_POST['decision'] ?? null) ? $_POST['decision'] : '';
+        $reason = is_string($_POST['reason'] ?? null) ? trim($_POST['reason']) : '';
+        $paymentModel = new Payment();
+        $payment = $paymentId ? $paymentModel->getById($paymentId) : null;
+        $amount = $decision === 'apply' ? filter_var($_POST['penalty_amount'] ?? null, FILTER_VALIDATE_FLOAT) : null;
+
+        if (!$payment || $reason === '' || strlen($reason) > 500) {
+            showMessage('A valid payment and a reason of 1–500 characters are required.', 'danger');
+            redirect(BASE_URL . '/index.php?page=admin/payments');
+        }
+
+        if ($decision === 'apply' && $amount !== false && $amount !== null && $amount > 0) {
+            $success = $paymentModel->applyPenalty($paymentId, $amount, $reason, (int)$_SESSION['user_id']);
+            $actionName = 'apply_payment_penalty';
+            $description = 'Applied penalty ' . formatCurrency($amount) . ' to payment #' . $paymentId . '. Reason: ' . $reason;
+            $message = 'Penalty applied.';
+        } elseif ($decision === 'cancel') {
+            $success = $paymentModel->cancelPenalty($paymentId, $reason, (int)$_SESSION['user_id']);
+            $actionName = 'cancel_payment_penalty';
+            $description = 'Cancelled penalty on payment #' . $paymentId . '. Reason: ' . $reason;
+            $message = 'Penalty cancelled.';
+        } else {
+            showMessage('Choose a valid penalty action and amount.', 'danger');
+            redirect(BASE_URL . '/index.php?page=admin/payments');
+        }
+
+        if (!$success) {
+            showMessage($decision === 'cancel'
+                ? 'Penalty could not be cancelled. It may already be settled or the payment may no longer be eligible.'
+                : 'Penalty could not be applied. The payment may already be settled or have an active penalty.', 'warning');
+            redirect(BASE_URL . '/index.php?page=admin/payments');
+        }
+
+        logActivity($_SESSION['user_id'], $actionName, $description);
+        $notice = $decision === 'apply'
+            ? 'An administrator added a penalty of ' . formatCurrency($amount) . ' to payment #' . $paymentId . '. Reason: ' . $reason
+            : 'An administrator cancelled the penalty on payment #' . $paymentId . '. Reason: ' . $reason;
+        if (($payment['target_role'] ?? 'student') === 'owner') {
+            $owner = (new Owner())->getById((int)$payment['owner_id']);
+            if ($owner) {
+                (new Notification())->send($owner['user_id'], $decision === 'apply' ? 'Payment Penalty Added' : 'Payment Penalty Cancelled', $notice, $decision === 'apply' ? 'warning' : 'info');
+            }
+        } else {
+            $student = (new Student())->getById((int)$payment['student_id']);
+            if ($student) {
+                (new Notification())->send($student['user_id'], $decision === 'apply' ? 'Payment Penalty Added' : 'Payment Penalty Cancelled', $notice, $decision === 'apply' ? 'warning' : 'info');
+            }
+        }
+        showMessage($message, 'success');
+        redirect(BASE_URL . '/index.php?page=admin/payments');
+    }
+
     if ($formAction === 'record_payment' && $isLoggedIn && $userRole === 'owner') {
         if (!validateCSRFToken($_POST['csrf_token'] ?? '')) {
             showMessage('Invalid security token', 'danger');
@@ -611,12 +935,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_action'])) {
         $paymentModel = new Payment();
         $payment = $paymentModel->getById($paymentId);
         
-        if (!$payment || $payment['boarding_house_id'] != $boardingHouse['id']) {
+        if (!$payment || ($payment['target_role'] ?? 'student') !== 'student'
+            || $payment['boarding_house_id'] != $boardingHouse['id'] || $payment['approval_status'] !== 'approved') {
             showMessage('Payment not found', 'danger');
             redirect(BASE_URL . '/index.php?page=owner/payments');
         }
         
-        $remaining = max(0, (float)$payment['amount'] - (float)($payment['amount_paid'] ?? 0));
+        $totalDue = $paymentModel->getTotalDue($payment);
+        $remaining = max(0, $totalDue - (float)($payment['amount_paid'] ?? 0));
         if ($amount > $remaining) {
             showMessage('Amount received cannot exceed the remaining balance.', 'danger');
             redirect(BASE_URL . '/index.php?page=owner/payments');
@@ -1218,6 +1544,49 @@ switch ($page) {
         showMessage('You have been logged out', 'info');
         redirect(BASE_URL . '/index.php?page=auth/login');
         break;
+
+    case 'payment-document':
+        if (!$isLoggedIn) {
+            http_response_code(403);
+            exit;
+        }
+        $paymentId = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT);
+        $payment = $paymentId ? (new Payment())->getById($paymentId) : null;
+        $canView = false;
+        if ($payment && $userRole === 'admin') {
+            $canView = true;
+        } elseif ($payment && $userRole === 'owner') {
+            $owner = (new Owner())->getByUserId((int)$_SESSION['user_id']);
+            $house = $owner ? (new BoardingHouse())->getByOwnerId((int)$owner['id']) : null;
+            $canView = $house && (int)$house['id'] === (int)$payment['boarding_house_id']
+                && (($payment['target_role'] ?? 'student') === 'student'
+                    || (int)($payment['owner_id'] ?? 0) === (int)$owner['id']);
+        } elseif ($payment && $userRole === 'student') {
+            $student = (new Student())->getByUserId((int)$_SESSION['user_id']);
+            $canView = $student && ($payment['target_role'] ?? 'student') === 'student'
+                && (int)$student['id'] === (int)$payment['student_id'] && $payment['approval_status'] === 'approved';
+        }
+
+        $documentName = basename((string)($payment['receipt_image'] ?? ''));
+        $documentPath = PAYMENT_DOCUMENTS_PATH . $documentName;
+        if (!$payment || !$canView || !preg_match('/\A[a-f0-9]{32}\.(pdf|jpg|png|webp)\z/', $documentName)
+            || !is_file($documentPath)) {
+            http_response_code(404);
+            exit;
+        }
+        $mime = (new finfo(FILEINFO_MIME_TYPE))->file($documentPath);
+        $mimeTypes = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
+        if (!in_array($mime, $mimeTypes, true)) {
+            http_response_code(404);
+            exit;
+        }
+        header('Content-Type: ' . $mime);
+        header('Content-Length: ' . filesize($documentPath));
+        header('Content-Disposition: attachment; filename="payment-' . (int)$payment['id'] . '.' . pathinfo($documentName, PATHINFO_EXTENSION) . '"');
+        header('X-Content-Type-Options: nosniff');
+        header("Content-Security-Policy: sandbox; default-src 'none'");
+        readfile($documentPath);
+        exit;
         
     // API Routes for real-time data
     case 'api/admin-stats':
@@ -1334,9 +1703,9 @@ switch ($page) {
                 }, (new Reservation())->getAll());
                 break;
             case 'payments':
-                $headers = ['Student ID', 'Student Name', 'Boarding House', 'Amount Due', 'Amount Paid', 'Status', 'Due Date', 'Paid Date', 'Method', 'Reference'];
+                $headers = ['Student ID', 'Student Name', 'Boarding House', 'Base Amount', 'Penalty', 'Total Due', 'Amount Paid', 'Status', 'Due Date', 'Paid Date', 'Method', 'Reference'];
                 $rows = array_map(static function ($payment) {
-                    return [$payment['student_id'], trim($payment['student_first_name'] . ' ' . $payment['student_last_name']), $payment['boarding_house_name'], $payment['amount'], $payment['amount_paid'], $payment['status'], $payment['due_date'], $payment['paid_date'], $payment['payment_method'], $payment['reference_number']];
+                    return [$payment['student_id'], trim($payment['student_first_name'] . ' ' . $payment['student_last_name']), $payment['boarding_house_name'], $payment['amount'], $payment['penalty_amount'] ?? 0, (float)$payment['amount'] + (float)($payment['penalty_amount'] ?? 0), $payment['amount_paid'], $payment['status'], $payment['due_date'], $payment['paid_date'], $payment['payment_method'], $payment['reference_number']];
                 }, (new Payment())->getAll());
                 break;
             case 'occupancy':
@@ -1423,6 +1792,8 @@ switch ($page) {
         $title = 'Payments';
         $paymentModel = new Payment();
         $payments = $paymentModel->getAll();
+        $studentReservations = (new Reservation())->getActive();
+        $ownerBoardingHouses = (new BoardingHouse())->getAll(['is_active' => 1]);
         
         include VIEW_PATH . 'layout/header.php';
         include VIEW_PATH . 'admin/payments.php';
@@ -1677,6 +2048,14 @@ switch ($page) {
         
         $paymentModel = new Payment();
         $payments = $paymentModel->getByBoardingHouseId($boarding_house['id'] ?? 0);
+        if (!empty($boarding_house['id'])) {
+            $ownerCharges = $paymentModel->getByOwnerId($ownerId);
+            $payments = array_merge($payments, $ownerCharges);
+            usort($payments, static function ($left, $right) {
+                return strcmp((string)$right['due_date'], (string)$left['due_date']);
+            });
+        }
+        $eligible_reservations = (new Reservation())->getActive($boarding_house['id'] ?? 0);
         
         include VIEW_PATH . 'layout/header.php';
         include VIEW_PATH . 'owner/payments.php';

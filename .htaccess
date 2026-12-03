@@ -2,7 +2,7 @@
 RewriteEngine On
 
 # Deny direct access to private application and database files.
-RewriteRule ^(?:config|includes|database|models|controllers)(?:/|$) - [F,L,NC]
+RewriteRule ^(?:config|includes|database|models|controllers|storage)(?:/|$) - [F,L,NC]
 RewriteRule (^|/)\. - [F,L]
 
 # Redirect to index.php

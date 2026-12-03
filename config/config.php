@@ -83,6 +83,7 @@ define('UPLOADS_URL', BASE_URL . '/uploads');
 
 // Paths
 define('ROOT_PATH', dirname(__DIR__) . '/');
+define('PAYMENT_DOCUMENTS_PATH', ROOT_PATH . 'storage/payment_documents/');
 define('CONFIG_PATH', ROOT_PATH . 'config/');
 define('MODEL_PATH', ROOT_PATH . 'models/');
 define('CONTROLLER_PATH', ROOT_PATH . 'controllers/');

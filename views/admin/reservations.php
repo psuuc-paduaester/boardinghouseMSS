@@ -41,6 +41,14 @@
                             <button class="btn btn-sm btn-info" data-bs-toggle="modal" data-bs-target="#viewRes<?php echo $res['id']; ?>">
                                 <i class="bi bi-eye"></i>
                             </button>
+                            <?php if (in_array($res['status'], ['pending', 'approved'], true)): ?>
+                            <form method="POST" action="<?php echo BASE_URL; ?>/index.php?page=admin/reservations" class="d-inline" onsubmit="return confirm('Cancel this reservation and its unpaid charges?')">
+                                <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
+                                <input type="hidden" name="id" value="<?php echo (int)$res['id']; ?>">
+                                <input type="hidden" name="action" value="cancel">
+                                <button type="submit" class="btn btn-sm btn-outline-danger" title="Cancel reservation"><i class="bi bi-x-circle"></i></button>
+                            </form>
+                            <?php endif; ?>
                         </td>
                     </tr>
                     

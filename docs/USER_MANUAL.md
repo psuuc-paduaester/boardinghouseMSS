@@ -219,11 +219,12 @@ Your reservation can have one of these statuses:
 
 1. Click **"My Payments"** in the sidebar
 2. View your payment history including:
-   - Amount due
+   - Base amount, any administrator-assessed penalty, and total due
    - Payment type (monthly, deposit, advance)
    - Due date
    - Status (Paid, Partial, Overdue, Unpaid)
-3. Contact your boarding house owner for payment details
+3. Admin-issued payment requests and penalties appear here only when addressed to your student account
+4. Contact your boarding house owner or the administrator if you need more details
 
 ## 3.6 Giving Feedback
 
@@ -363,6 +364,8 @@ If you haven't set up your boarding house yet:
    - **Notes** - Any additional notes
 5. Click **"Save Payment"**
 
+In the Payments tab, an owner can also submit a payment charge to a student with an approved reservation. New owner-submitted charges remain hidden from the student until an administrator approves them. Administrator-issued charges billed to the owner appear in the same tab, marked as owner charges; the owner cannot record collection against their own bill.
+
 ## 4.6 Viewing Feedback
 
 1. Click **"Feedback"** in the sidebar
@@ -488,8 +491,11 @@ After logging in, you will see the admin dashboard with:
 ## 5.6 Managing Payments
 
 1. Click **"Payments"** in the sidebar
-2. View all payment records
-3. See payment status across all properties
+2. Use **"Post a Payment to a Student or Owner"** to issue an approved charge directly to a student with an approved reservation or a boarding-house owner
+3. Review owner-submitted student payment requests and approve or reject them
+4. Apply a penalty to an unsettled payment, or cancel it while no amount has been allocated to the penalty
+5. Record received payments against owner-addressed charges and review payment status across properties
+6. Penalty and payment actions are written to the activity log
 
 ## 5.7 Managing Feedback
 

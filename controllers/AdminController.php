@@ -476,10 +476,15 @@ class AdminController {
             header('Content-Type: application/vnd.ms-excel');
             header('Content-Disposition: attachment; filename="payment_report.xls"');
             
-            echo "Date\tStudent\tBoarding House\tAmount\tPayment Method\tReference\n";
+            echo "Date\tRecipient Type\tRecipient\tBoarding House\tBase Amount\tPenalty\tTotal Due\tAmount Paid\tPayment Method\tReference\n";
             foreach ($payments as $p) {
-                echo "{$p['paid_date']}\t{$p['student_first_name']} {$p['student_last_name']}\t";
-                echo "{$p['boarding_house_name']}\t{$p['amount']}\t{$p['payment_method']}\t{$p['reference_number']}\n";
+                $recipient = ($p['target_role'] ?? 'student') === 'owner'
+                    ? ($p['owner_name'] ?? 'Owner')
+                    : trim(($p['student_first_name'] ?? '') . ' ' . ($p['student_last_name'] ?? ''));
+                echo "{$p['paid_date']}\t" . ($p['target_role'] ?? 'student') . "\t{$recipient}\t";
+                $penalty = $p['penalty_amount'] ?? 0;
+                $totalDue = (float)$p['amount'] + (float)$penalty;
+                echo "{$p['boarding_house_name']}\t{$p['amount']}\t{$penalty}\t{$totalDue}\t{$p['amount_paid']}\t{$p['payment_method']}\t{$p['reference_number']}\n";
             }
         } else {
             $data = [

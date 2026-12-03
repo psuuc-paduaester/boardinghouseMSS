@@ -373,12 +373,14 @@ class OwnerController {
         }
         
         $payments = $this->paymentModel->getByBoardingHouseId($boardingHouse['id']);
+        $eligibleReservations = $this->reservationModel->getActive($boardingHouse['id']);
         
         $data = [
             'title' => 'Manage Payments',
             'page' => 'owner',
             'boarding_house' => $boardingHouse,
-            'payments' => $payments
+            'payments' => $payments,
+            'eligible_reservations' => $eligibleReservations
         ];
         
         views('owner/payments', $data);
@@ -398,11 +400,22 @@ class OwnerController {
         }
         
         $userId = $_SESSION['user_id'];
-        $paymentId = intval($_POST['payment_id']);
-        $amount = floatval($_POST['amount']);
+        $paymentId = filter_var($_POST['payment_id'] ?? null, FILTER_VALIDATE_INT);
+        $amount = filter_var($_POST['amount'] ?? null, FILTER_VALIDATE_FLOAT);
         $method = sanitize($_POST['payment_method']);
         $reference = sanitize($_POST['reference_number'] ?? '');
         $notes = sanitize($_POST['notes'] ?? '');
+
+        $owner = $this->ownerModel->getByUserId($userId);
+        $boardingHouse = $owner ? $this->boardingHouseModel->getByOwnerId($owner['id']) : null;
+        $payment = $paymentId ? $this->paymentModel->getById($paymentId) : null;
+        if ($amount === false || $amount <= 0 || !$boardingHouse || !$payment
+            || (int)$payment['boarding_house_id'] !== (int)$boardingHouse['id']
+            || $payment['approval_status'] !== 'approved'
+            || $amount > max(0, $this->paymentModel->getTotalDue($payment) - (float)($payment['amount_paid'] ?? 0))) {
+            showMessage('Payment not found or amount exceeds the remaining approved balance.', 'danger');
+            redirect(BASE_URL . '/owner/payments');
+        }
         
         if ($this->paymentModel->recordPayment($paymentId, $amount, $method, $reference, $notes)) {
             $payment = $this->paymentModel->getById($paymentId);
@@ -414,11 +427,11 @@ class OwnerController {
             }
             
             showMessage('Payment recorded successfully!', 'success');
+            logActivity($userId, 'record_payment', 'Payment ' . $paymentId . ' recorded');
         } else {
             showMessage('Failed to record payment.', 'danger');
         }
         
-        logActivity($userId, 'record_payment', 'Payment ' . $paymentId . ' recorded');
         redirect(BASE_URL . '/owner/payments');
     }
     
