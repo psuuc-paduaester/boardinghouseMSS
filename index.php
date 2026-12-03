@@ -1,0 +1,1805 @@
+<?php
+/**
+ * Boarding House Management System
+ * Main Entry Point
+ */
+
+// Set security headers first
+header('X-Content-Type-Options: nosniff');
+header('X-Frame-Options: SAMEORIGIN');
+header('X-XSS-Protection: 1; mode=block');
+header('Referrer-Policy: strict-origin-when-cross-origin');
+
+// Load settings required before PHP initializes the session.
+require_once 'config/config.php';
+
+// Start session with secure settings
+if (session_status() === PHP_SESSION_NONE) {
+    ini_set('session.gc_maxlifetime', '86400');
+    ini_set('session.use_only_cookies', '1');
+    ini_set('session.cookie_httponly', 1);
+    ini_set('session.cookie_secure', isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? 1 : 0);
+    ini_set('session.use_strict_mode', 1);
+    session_name(COOKIE_NAME);
+    session_set_cookie_params([
+        'lifetime' => 0,
+        'path' => COOKIE_PATH,
+        'domain' => COOKIE_DOMAIN,
+        'secure' => isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on',
+        'httponly' => COOKIE_HTTPONLY,
+        'samesite' => COOKIE_SAMESITE
+    ]);
+    session_start();
+}
+
+// Load configuration and functions
+require_once 'config/database.php';
+require_once 'includes/functions.php';
+require_once 'includes/views.php';
+
+// Load models
+require_once MODEL_PATH . 'User.php';
+require_once MODEL_PATH . 'Student.php';
+require_once MODEL_PATH . 'Owner.php';
+require_once MODEL_PATH . 'BoardingHouse.php';
+require_once MODEL_PATH . 'Room.php';
+require_once MODEL_PATH . 'Reservation.php';
+require_once MODEL_PATH . 'Payment.php';
+require_once MODEL_PATH . 'Feedback.php';
+require_once MODEL_PATH . 'Notification.php';
+
+// Load AutoUpdater service for automatic data synchronization
+require_once INCLUDE_PATH . 'AutoUpdater.php';
+
+// Initialize database
+$db = getDB();
+
+if (isLoggedIn() && isset($_SESSION['last_activity'])) {
+    $sessionLifetime = max(300, (int)getSystemSetting('session_lifetime', SESSION_LIFETIME));
+    if (time() - (int)$_SESSION['last_activity'] > $sessionLifetime) {
+        $_SESSION = [];
+        session_destroy();
+        session_start();
+        showMessage('Your session expired. Please sign in again.', 'warning');
+        redirect(BASE_URL . '/index.php?page=auth/login');
+    }
+    $_SESSION['last_activity'] = time();
+}
+
+// Get current page from URL
+$page = isset($_GET['page']) ? sanitize($_GET['page']) : 'home';
+$action = $_SERVER['REQUEST_METHOD'] === 'POST' ? sanitize($_POST['action'] ?? '') : '';
+
+// Check if user is logged in - DEFINE BEFORE ANY USE
+$isLoggedIn = isLoggedIn();
+$userRole = $_SESSION['user_role'] ?? '';
+
+// Auto-update: Check and update overdue payments on each page load
+$paymentModel = new Payment();
+$paymentModel->updateOverdueStatus();
+
+// Handle CRUD actions
+if (!empty($action) && !empty($_POST['id']) && validateCSRFToken($_POST['csrf_token'] ?? '')) {
+    $id = intval($_POST['id']);
+    
+    // Admin actions
+    if ($page === 'admin/boarding-houses' && $isLoggedIn && $userRole === 'admin') {
+        $bhModel = new BoardingHouse();
+        
+        if ($action === 'approve') {
+            $bhModel->updateAccreditationStatus($id, 'approved');
+            showMessage('Boarding house approved!', 'success');
+            logActivity($_SESSION['user_id'], 'approve_bh', 'Approved BH #' . $id);
+        } elseif ($action === 'reject') {
+            $bhModel->updateAccreditationStatus($id, 'rejected');
+            showMessage('Boarding house rejected!', 'info');
+            logActivity($_SESSION['user_id'], 'reject_bh', 'Rejected BH #' . $id);
+        } elseif ($action === 'delete') {
+            $bhModel->delete($id);
+            showMessage('Boarding house deleted!', 'success');
+            logActivity($_SESSION['user_id'], 'delete_bh', 'Deleted BH #' . $id);
+        }
+        
+        redirect(BASE_URL . '/index.php?page=admin/boarding-houses');
+    }
+    
+    if ($page === 'admin/students' && $isLoggedIn && $userRole === 'admin') {
+        $studentModel = new Student();
+        
+        if ($action === 'verify') {
+            $studentModel->verifyResidency($id);
+            showMessage('Student verified!', 'success');
+            logActivity($_SESSION['user_id'], 'verify_student', 'Verified student #' . $id);
+        } elseif ($action === 'delete') {
+            $studentModel->delete($id);
+            showMessage('Student deleted!', 'success');
+            logActivity($_SESSION['user_id'], 'delete_student', 'Deleted student #' . $id);
+        }
+        
+        redirect(BASE_URL . '/index.php?page=admin/students');
+    }
+    
+    if ($page === 'admin/users' && $isLoggedIn && $userRole === 'admin') {
+        $userModel = new User();
+        
+        if ($action === 'approve_user') {
+            $user = $userModel->getById($id);
+            if ($user && $user['status'] === 'pending') {
+                $userModel->updateStatus($id, 'active');
+                showMessage('User approved! They can now login.', 'success');
+                logActivity($_SESSION['user_id'], 'approve_user', 'Approved user #' . $id . ' (' . $user['email'] . ')');
+                
+                // Send notification to user
+                $notificationModel = new Notification();
+                $notificationModel->send($id, 'Account Approved', 'Your account has been approved by the administrator. You can now login.', 'success');
+            }
+        } elseif ($action === 'deactivate_user') {
+            $user = $userModel->getById($id);
+            $userModel->updateStatus($id, 'inactive');
+            showMessage('User deactivated!', 'success');
+            logActivity($_SESSION['user_id'], 'deactivate_user', 'Deactivated user #' . $id . ' (' . ($user['email'] ?? '') . ')');
+        } elseif ($action === 'activate_user') {
+            $user = $userModel->getById($id);
+            $userModel->updateStatus($id, 'active');
+            showMessage('User activated!', 'success');
+            logActivity($_SESSION['user_id'], 'activate_user', 'Activated user #' . $id . ' (' . ($user['email'] ?? '') . ')');
+        } elseif ($action === 'toggle_status') {
+            $user = $userModel->getById($id);
+            $newStatus = ($user['status'] ?? '') === 'active' ? 'inactive' : 'active';
+            $userModel->updateStatus($id, $newStatus);
+            showMessage('User status updated!', 'success');
+            logActivity($_SESSION['user_id'], 'toggle_user_status', 'User #' . $id . ' -> ' . $newStatus);
+        } elseif ($action === 'delete') {
+            $user = $userModel->getById($id);
+            $userModel->delete($id);
+            showMessage('User deleted!', 'success');
+            logActivity($_SESSION['user_id'], 'delete_user', 'Deleted user #' . $id . ' (' . ($user['email'] ?? '') . ')');
+        }
+        
+        redirect(BASE_URL . '/index.php?page=admin/users');
+    }
+    
+    if ($page === 'admin/reservations' && $isLoggedIn && $userRole === 'admin') {
+        $resModel = new Reservation();
+        
+        if ($action === 'cancel') {
+            if ($resModel->cancel($id)) {
+                showMessage('Reservation cancelled!', 'success');
+                logActivity($_SESSION['user_id'], 'cancel_reservation', 'Cancelled reservation #' . $id);
+            } else {
+                showMessage('Reservation could not be cancelled in its current state.', 'warning');
+            }
+        }
+        
+        redirect(BASE_URL . '/index.php?page=admin/reservations');
+    }
+    
+    if ($page === 'admin/feedback' && $isLoggedIn && $userRole === 'admin') {
+        $feedbackModel = new Feedback();
+        
+        if ($action === 'approve') {
+            $feedbackModel->approve($id);
+            showMessage('Feedback approved!', 'success');
+            logActivity($_SESSION['user_id'], 'approve_feedback', 'Approved feedback #' . $id);
+        } elseif ($action === 'hide') {
+            $feedbackModel->hide($id);
+            showMessage('Feedback hidden!', 'info');
+            logActivity($_SESSION['user_id'], 'hide_feedback', 'Hidden feedback #' . $id);
+        } elseif ($action === 'delete') {
+            $feedbackModel->delete($id);
+            showMessage('Feedback deleted!', 'success');
+            logActivity($_SESSION['user_id'], 'delete_feedback', 'Deleted feedback #' . $id);
+        }
+        
+        redirect(BASE_URL . '/index.php?page=admin/feedback');
+    }
+    
+    // Owner actions
+    if ($page === 'owner/rooms' && $isLoggedIn && $userRole === 'owner') {
+        $roomModel = new Room();
+        
+        if ($action === 'delete') {
+            $room = $roomModel->getById($id);
+            $boardingHouse = (new BoardingHouse())->getByOwnerId($_SESSION['owner_id'] ?? 0);
+            if ($room && $boardingHouse && (int)$room['boarding_house_id'] === (int)$boardingHouse['id']) {
+                $roomModel->delete($id);
+                showMessage('Room deleted!', 'success');
+                logActivity($_SESSION['user_id'], 'delete_room', 'Deleted room #' . $id);
+            } else {
+                showMessage('Room not found', 'danger');
+            }
+        }
+        
+        redirect(BASE_URL . '/index.php?page=owner/rooms');
+    }
+    
+    if ($page === 'owner/reservations' && $isLoggedIn && $userRole === 'owner') {
+        $resModel = new Reservation();
+        
+        if ($action === 'approve' || $action === 'reject' || $action === 'cancel') {
+            $ownerId = $_SESSION['owner_id'] ?? 0;
+            $boardingHouse = (new BoardingHouse())->getByOwnerId($ownerId);
+            $reservation = $resModel->getById($id);
+            if (!$boardingHouse || !$reservation || (int)$reservation['boarding_house_id'] !== (int)$boardingHouse['id']) {
+                showMessage('Reservation not found', 'danger');
+                redirect(BASE_URL . '/index.php?page=owner/reservations');
+            }
+        }
+        
+        if ($action === 'approve') {
+            if ($resModel->approve($id, $_SESSION['user_id'])) {
+                showMessage('Reservation approved!', 'success');
+                logActivity($_SESSION['user_id'], 'approve_reservation', 'Approved reservation #' . $id);
+            } else {
+                showMessage('Reservation could not be approved. The selected room may no longer have capacity.', 'warning');
+            }
+        } elseif ($action === 'reject') {
+            if ($resModel->reject($id, $_SESSION['user_id'])) {
+                showMessage('Reservation rejected!', 'info');
+                logActivity($_SESSION['user_id'], 'reject_reservation', 'Rejected reservation #' . $id);
+            } else {
+                showMessage('Reservation could not be rejected in its current state.', 'warning');
+            }
+        } elseif ($action === 'cancel') {
+            if ($resModel->cancel($id)) {
+                showMessage('Reservation cancelled!', 'info');
+                logActivity($_SESSION['user_id'], 'cancel_reservation', 'Cancelled reservation #' . $id);
+            } else {
+                showMessage('Reservation could not be cancelled in its current state.', 'warning');
+            }
+        }
+        
+        redirect(BASE_URL . '/index.php?page=owner/reservations');
+    }
+    
+    // Student actions
+    if ($page === 'student/reservations' && $isLoggedIn && $userRole === 'student') {
+        $resModel = new Reservation();
+        
+        if ($action === 'cancel') {
+            $reservation = $resModel->getById($id);
+            if (!$reservation || (int)$reservation['student_id'] !== (int)($_SESSION['student_id'] ?? 0)) {
+                showMessage('Reservation not found', 'danger');
+                redirect(BASE_URL . '/index.php?page=student/reservations');
+            }
+            if ($resModel->cancel($id)) {
+                showMessage('Reservation cancelled!', 'info');
+                logActivity($_SESSION['user_id'], 'cancel_reservation', 'Cancelled reservation #' . $id);
+            } else {
+                showMessage('Reservation could not be cancelled in its current state.', 'warning');
+            }
+        }
+        
+        redirect(BASE_URL . '/index.php?page=student/reservations');
+    }
+}
+
+// Handle POST form submissions
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_action'])) {
+    $formAction = $_POST['form_action'];
+
+    if ($formAction === 'save_settings' && $isLoggedIn && $userRole === 'admin') {
+        if (!validateCSRFToken($_POST['csrf_token'] ?? '')) {
+            showMessage('Invalid security token', 'danger');
+            redirect(BASE_URL . '/index.php?page=admin/settings');
+        }
+
+        $group = (string)($_POST['settings_group'] ?? '');
+        if ($group === 'general') {
+            $values = [
+                'system_name' => trim((string)($_POST['system_name'] ?? '')),
+                'campus_name' => trim((string)($_POST['campus_name'] ?? '')),
+                'campus_lat' => filter_var($_POST['campus_lat'] ?? null, FILTER_VALIDATE_FLOAT),
+                'campus_lng' => filter_var($_POST['campus_lng'] ?? null, FILTER_VALIDATE_FLOAT),
+                'radius_limit' => filter_var($_POST['radius_limit'] ?? null, FILTER_VALIDATE_FLOAT),
+                'emergency_contact' => trim((string)($_POST['emergency_contact'] ?? '')),
+                'default_rental_single' => filter_var($_POST['rental_single'] ?? null, FILTER_VALIDATE_FLOAT),
+                'default_rental_double' => filter_var($_POST['rental_double'] ?? null, FILTER_VALIDATE_FLOAT),
+                'default_rental_triple' => filter_var($_POST['rental_triple'] ?? null, FILTER_VALIDATE_FLOAT)
+            ];
+            $valid = $values['system_name'] !== '' && $values['campus_name'] !== '' && strlen($values['system_name']) <= 150 && strlen($values['campus_name']) <= 150;
+            $valid = $valid && $values['campus_lat'] !== false && $values['campus_lat'] >= -90 && $values['campus_lat'] <= 90
+                && $values['campus_lng'] !== false && $values['campus_lng'] >= -180 && $values['campus_lng'] <= 180
+                && $values['radius_limit'] !== false && $values['radius_limit'] > 0 && $values['radius_limit'] <= 100
+                && $values['emergency_contact'] !== '' && strlen($values['emergency_contact']) <= 20;
+            foreach (['default_rental_single', 'default_rental_double', 'default_rental_triple'] as $key) {
+                $valid = $valid && $values[$key] !== false && $values[$key] > 0 && $values[$key] <= 10000000;
+            }
+            $types = ['system_name' => 'string', 'campus_name' => 'string', 'campus_lat' => 'decimal', 'campus_lng' => 'decimal', 'radius_limit' => 'decimal', 'emergency_contact' => 'string', 'default_rental_single' => 'decimal', 'default_rental_double' => 'decimal', 'default_rental_triple' => 'decimal'];
+        } elseif ($group === 'security') {
+            $values = [
+                'session_lifetime' => filter_var($_POST['session_lifetime'] ?? null, FILTER_VALIDATE_INT),
+                'max_login_attempts' => filter_var($_POST['max_login_attempts'] ?? null, FILTER_VALIDATE_INT),
+                'lockout_duration' => filter_var($_POST['lockout_duration'] ?? null, FILTER_VALIDATE_INT),
+                'password_min_length' => filter_var($_POST['password_min_length'] ?? null, FILTER_VALIDATE_INT)
+            ];
+            $valid = $values['session_lifetime'] !== false && $values['session_lifetime'] >= 300 && $values['session_lifetime'] <= 86400
+                && $values['max_login_attempts'] !== false && $values['max_login_attempts'] >= 3 && $values['max_login_attempts'] <= 20
+                && $values['lockout_duration'] !== false && $values['lockout_duration'] >= 60 && $values['lockout_duration'] <= 86400
+                && $values['password_min_length'] !== false && $values['password_min_length'] >= 8 && $values['password_min_length'] <= 128;
+            $types = array_fill_keys(array_keys($values), 'integer');
+        } else {
+            showMessage('Invalid settings section.', 'danger');
+            redirect(BASE_URL . '/index.php?page=admin/settings');
+        }
+
+        if (!$valid) {
+            showMessage('Settings contain invalid or out-of-range values.', 'danger');
+            redirect(BASE_URL . '/index.php?page=admin/settings');
+        }
+
+        $db->beginTransaction();
+        try {
+            foreach ($values as $key => $value) {
+                if (!updateSetting($key, $value, $types[$key])) {
+                    throw new RuntimeException('A setting could not be saved.');
+                }
+            }
+            if ($group === 'general') {
+                $db->query('SELECT id, latitude, longitude FROM boarding_houses WHERE latitude IS NOT NULL AND longitude IS NOT NULL');
+                foreach ($db->resultSet() as $house) {
+                    $distance = calculateDistance($house['latitude'], $house['longitude'], $values['campus_lat'], $values['campus_lng']);
+                    if (!$db->update('boarding_houses', [
+                        'distance_from_campus' => $distance,
+                        'is_within_radius' => $distance <= $values['radius_limit'] ? 1 : 0
+                    ], ['id' => $house['id']])) {
+                        throw new RuntimeException('Boarding-house distances could not be refreshed.');
+                    }
+                }
+            }
+            $db->commit();
+            logActivity($_SESSION['user_id'], 'update_settings', 'Updated ' . $group . ' settings');
+            showMessage('Settings updated successfully.', 'success');
+        } catch (Throwable $e) {
+            if ($db->getConnection()->inTransaction()) {
+                $db->rollBack();
+            }
+            error_log('BHMSS settings update failed: ' . $e->getMessage());
+            showMessage('Settings could not be saved. Please try again.', 'danger');
+        }
+        redirect(BASE_URL . '/index.php?page=admin/settings');
+    }
+    
+    // Owner boarding house save
+    if ($formAction === 'save_boarding_house' && $isLoggedIn && $userRole === 'owner') {
+        if (!validateCSRFToken($_POST['csrf_token'] ?? '')) {
+            showMessage('Invalid security token', 'danger');
+            redirect(BASE_URL . '/index.php?page=owner/boarding-house');
+        }
+        
+        $ownerId = $_SESSION['owner_id'] ?? 0;
+        $bhModel = new BoardingHouse();
+        
+        $existing = $bhModel->getByOwnerId($ownerId);
+
+        $rates = [
+            'rental_single' => filter_var($_POST['rental_single'] ?? null, FILTER_VALIDATE_FLOAT),
+            'rental_double' => filter_var($_POST['rental_double'] ?? null, FILTER_VALIDATE_FLOAT),
+            'rental_triple' => filter_var($_POST['rental_triple'] ?? null, FILTER_VALIDATE_FLOAT)
+        ];
+        if (trim((string)($_POST['name'] ?? '')) === '' || trim((string)($_POST['address'] ?? '')) === '') {
+            showMessage('Boarding house name and address are required.', 'danger');
+            redirect(BASE_URL . '/index.php?page=owner/boarding-house');
+        }
+        foreach ($rates as $rate) {
+            if ($rate === false || $rate <= 0 || $rate > 10000000) {
+                showMessage('Enter valid positive rental rates.', 'danger');
+                redirect(BASE_URL . '/index.php?page=owner/boarding-house');
+            }
+        }
+        
+        $data = [
+            'name' => sanitize($_POST['name'] ?? ''),
+            'address' => sanitize($_POST['address'] ?? ''),
+            'barangay' => sanitize($_POST['barangay'] ?? ''),
+            'description' => sanitize($_POST['description'] ?? ''),
+            'rental_single' => floatval($_POST['rental_single'] ?? getSystemSetting('default_rental_single', DEFAULT_RENTAL_SINGLE)),
+            'rental_double' => floatval($_POST['rental_double'] ?? getSystemSetting('default_rental_double', DEFAULT_RENTAL_DOUBLE)),
+            'rental_triple' => floatval($_POST['rental_triple'] ?? getSystemSetting('default_rental_triple', DEFAULT_RENTAL_TRIPLE)),
+            'contact_person' => sanitize($_POST['contact_person'] ?? ''),
+            'contact_phone' => sanitize($_POST['contact_phone'] ?? '')
+        ];
+        
+        if ($existing) {
+            if (!$bhModel->update($existing['id'], $data)) {
+                showMessage('Boarding house update failed.', 'danger');
+                redirect(BASE_URL . '/index.php?page=owner/boarding-house');
+            }
+            showMessage('Boarding house updated!', 'success');
+            logActivity($_SESSION['user_id'], 'update_bh', 'Updated boarding house');
+        } else {
+            $data['owner_id'] = $ownerId;
+            $data['accreditation_status'] = 'pending';
+            if (!$bhModel->create($data)) {
+                showMessage('Boarding house could not be submitted.', 'danger');
+                redirect(BASE_URL . '/index.php?page=owner/boarding-house');
+            }
+            showMessage('Boarding house submitted for accreditation!', 'success');
+            logActivity($_SESSION['user_id'], 'create_bh', 'Created boarding house');
+        }
+        
+        redirect(BASE_URL . '/index.php?page=owner/boarding-house');
+    }
+    
+    // Owner room save
+    if ($formAction === 'save_room' && $isLoggedIn && $userRole === 'owner') {
+        if (!validateCSRFToken($_POST['csrf_token'] ?? '')) {
+            showMessage('Invalid security token', 'danger');
+            redirect(BASE_URL . '/index.php?page=owner/rooms');
+        }
+        
+        $roomId = intval($_POST['room_id'] ?? 0);
+        $ownerId = $_SESSION['owner_id'] ?? 0;
+        
+        $bhModel = new BoardingHouse();
+        $boardingHouse = $bhModel->getByOwnerId($ownerId);
+        
+        if (!$boardingHouse) {
+            showMessage('Please set up your boarding house first', 'warning');
+            redirect(BASE_URL . '/index.php?page=owner/boarding-house');
+        }
+        
+        $roomModel = new Room();
+        
+        $roomNumber = trim((string)($_POST['room_number'] ?? ''));
+        $roomType = (string)($_POST['room_type'] ?? '');
+        $capacity = filter_var($_POST['capacity'] ?? null, FILTER_VALIDATE_INT);
+        $price = filter_var($_POST['price'] ?? null, FILTER_VALIDATE_FLOAT);
+        if ($roomNumber === '' || strlen($roomNumber) > 20 || !in_array($roomType, ['single', 'double', 'triple'], true)
+            || $capacity === false || $capacity < 1 || $capacity > 100 || $price === false || $price <= 0 || $price > 10000000) {
+            showMessage('Enter a valid room number, type, capacity, and positive monthly price.', 'danger');
+            redirect(BASE_URL . '/index.php?page=owner/rooms');
+        }
+
+        $data = [
+            'boarding_house_id' => $boardingHouse['id'],
+            'room_number' => sanitize($roomNumber),
+            'room_type' => $roomType,
+            'floor' => intval($_POST['floor'] ?? 1),
+            'capacity' => $capacity,
+            'price' => $price,
+            'description' => sanitize($_POST['description'] ?? '')
+        ];
+        
+        if ($roomId > 0) {
+            $existingRoom = $roomModel->getById($roomId);
+            if (!$existingRoom || (int)$existingRoom['boarding_house_id'] !== (int)$boardingHouse['id']) {
+                showMessage('Room not found', 'danger');
+                redirect(BASE_URL . '/index.php?page=owner/rooms');
+            }
+            if ($capacity < (int)$existingRoom['current_occupancy']) {
+                showMessage('Capacity cannot be lower than current occupancy.', 'danger');
+                redirect(BASE_URL . '/index.php?page=owner/rooms');
+            }
+            if ($roomModel->roomNumberExists($boardingHouse['id'], $roomNumber, $roomId)) {
+                showMessage('That room number is already in use.', 'danger');
+                redirect(BASE_URL . '/index.php?page=owner/rooms');
+            }
+            if (!$roomModel->update($roomId, $data)) {
+                showMessage('Room update failed.', 'danger');
+                redirect(BASE_URL . '/index.php?page=owner/rooms');
+            }
+            showMessage('Room updated!', 'success');
+            logActivity($_SESSION['user_id'], 'update_room', 'Updated room #' . $roomId);
+        } else {
+            $data['current_occupancy'] = 0;
+            $data['is_available'] = 1;
+            if ($roomModel->roomNumberExists($boardingHouse['id'], $roomNumber) || !$roomModel->create($data)) {
+                showMessage('Room could not be added. Check the room number and try again.', 'danger');
+                redirect(BASE_URL . '/index.php?page=owner/rooms');
+            }
+            showMessage('Room added!', 'success');
+            logActivity($_SESSION['user_id'], 'create_room', 'Created room');
+        }
+        
+        redirect(BASE_URL . '/index.php?page=owner/rooms');
+    }
+    
+    // Owner handle reservation (approve/reject/cancel)
+    if ($formAction === 'handle_reservation' && $isLoggedIn && $userRole === 'owner') {
+        if (!validateCSRFToken($_POST['csrf_token'] ?? '')) {
+            showMessage('Invalid security token', 'danger');
+            redirect(BASE_URL . '/index.php?page=owner/reservations');
+        }
+        
+        $reservationId = intval($_POST['reservation_id'] ?? 0);
+        $action = sanitize($_POST['action'] ?? '');
+        $notes = sanitize($_POST['notes'] ?? '');
+        
+        if ($reservationId === 0 || empty($action)) {
+            showMessage('Invalid request', 'danger');
+            redirect(BASE_URL . '/index.php?page=owner/reservations');
+        }
+        
+        $ownerId = $_SESSION['owner_id'] ?? 0;
+        $bhModel = new BoardingHouse();
+        $boardingHouse = $bhModel->getByOwnerId($ownerId);
+        
+        if (!$boardingHouse) {
+            showMessage('Boarding house not found', 'danger');
+            redirect(BASE_URL . '/index.php?page=owner/reservations');
+        }
+        
+        $resModel = new Reservation();
+        $reservation = $resModel->getById($reservationId);
+        
+        if (!$reservation || $reservation['boarding_house_id'] != $boardingHouse['id']) {
+            showMessage('Reservation not found', 'danger');
+            redirect(BASE_URL . '/index.php?page=owner/reservations');
+        }
+        
+        if ($action === 'approve') {
+            if (!$resModel->approve($reservationId, $_SESSION['user_id'], $notes)) {
+                showMessage('Reservation could not be approved. The selected room may no longer have capacity.', 'warning');
+                redirect(BASE_URL . '/index.php?page=owner/reservations');
+            }
+            
+            // Notify student
+            $studentModel = new Student();
+            $student = $studentModel->getById($reservation['student_id']);
+            if ($student) {
+                $userModel = new User();
+                $user = $userModel->getById($student['user_id']);
+                if ($user) {
+                    $notificationModel = new Notification();
+                    $notificationModel->send($user['id'], 'Reservation Approved', 'Your reservation has been approved!', 'success');
+                }
+            }
+            
+            showMessage('Reservation approved!', 'success');
+            logActivity($_SESSION['user_id'], 'approve_reservation', 'Approved reservation #' . $reservationId);
+        } elseif ($action === 'reject') {
+            if (!$resModel->reject($reservationId, $_SESSION['user_id'], $notes)) {
+                showMessage('Reservation could not be rejected in its current state.', 'warning');
+                redirect(BASE_URL . '/index.php?page=owner/reservations');
+            }
+            
+            // Notify student
+            $studentModel = new Student();
+            $student = $studentModel->getById($reservation['student_id']);
+            if ($student) {
+                $userModel = new User();
+                $user = $userModel->getById($student['user_id']);
+                if ($user) {
+                    $notificationModel = new Notification();
+                    $notificationModel->send($user['id'], 'Reservation Rejected', 'Your reservation has been rejected.', 'danger');
+                }
+            }
+            
+            showMessage('Reservation rejected!', 'info');
+            logActivity($_SESSION['user_id'], 'reject_reservation', 'Rejected reservation #' . $reservationId);
+        } elseif ($action === 'cancel') {
+            if (!$resModel->cancel($reservationId)) {
+                showMessage('Reservation could not be cancelled in its current state.', 'warning');
+                redirect(BASE_URL . '/index.php?page=owner/reservations');
+            }
+            
+            showMessage('Reservation cancelled!', 'info');
+            logActivity($_SESSION['user_id'], 'cancel_reservation', 'Cancelled reservation #' . $reservationId);
+        }
+        
+        redirect(BASE_URL . '/index.php?page=owner/reservations');
+    }
+    
+    // Owner record payment
+    if ($formAction === 'record_payment' && $isLoggedIn && $userRole === 'owner') {
+        if (!validateCSRFToken($_POST['csrf_token'] ?? '')) {
+            showMessage('Invalid security token', 'danger');
+            redirect(BASE_URL . '/index.php?page=owner/payments');
+        }
+        
+        $paymentId = intval($_POST['payment_id'] ?? 0);
+        $amount = filter_var($_POST['amount'] ?? null, FILTER_VALIDATE_FLOAT);
+        $method = sanitize($_POST['payment_method'] ?? 'Cash');
+        $reference = sanitize($_POST['reference_number'] ?? '');
+        $notes = sanitize($_POST['notes'] ?? '');
+        
+        if ($paymentId < 1 || $amount === false || $amount <= 0) {
+            showMessage('Invalid payment data', 'danger');
+            redirect(BASE_URL . '/index.php?page=owner/payments');
+        }
+        
+        $ownerId = $_SESSION['owner_id'] ?? 0;
+        $bhModel = new BoardingHouse();
+        $boardingHouse = $bhModel->getByOwnerId($ownerId);
+        
+        if (!$boardingHouse) {
+            showMessage('Boarding house not found', 'danger');
+            redirect(BASE_URL . '/index.php?page=owner/payments');
+        }
+        
+        $paymentModel = new Payment();
+        $payment = $paymentModel->getById($paymentId);
+        
+        if (!$payment || $payment['boarding_house_id'] != $boardingHouse['id']) {
+            showMessage('Payment not found', 'danger');
+            redirect(BASE_URL . '/index.php?page=owner/payments');
+        }
+        
+        $remaining = max(0, (float)$payment['amount'] - (float)($payment['amount_paid'] ?? 0));
+        if ($amount > $remaining) {
+            showMessage('Amount received cannot exceed the remaining balance.', 'danger');
+            redirect(BASE_URL . '/index.php?page=owner/payments');
+        }
+
+        if ($paymentModel->recordPayment($paymentId, $amount, $method, $reference, $notes)) {
+            // Notify student
+            $studentModel = new Student();
+            $student = $studentModel->getById($payment['student_id']);
+            if ($student) {
+                $userModel = new User();
+                $user = $userModel->getById($student['user_id']);
+                if ($user) {
+                    $notificationModel = new Notification();
+                    $notificationModel->send($user['id'], 'Payment Recorded', 'Your payment of ' . formatCurrency($amount) . ' has been recorded.', 'success');
+                }
+            }
+            
+            showMessage('Payment recorded successfully. Remaining balance: ' . formatCurrency(max(0, $remaining - $amount)), 'success');
+            logActivity($_SESSION['user_id'], 'record_payment', 'Recorded payment #' . $paymentId);
+        } else {
+            showMessage('Failed to record payment', 'danger');
+        }
+        
+        redirect(BASE_URL . '/index.php?page=owner/payments');
+    }
+    
+    // Student profile update
+    if ($formAction === 'update_profile' && $isLoggedIn && $userRole === 'student') {
+        if (!validateCSRFToken($_POST['csrf_token'] ?? '')) {
+            showMessage('Invalid security token', 'danger');
+            redirect(BASE_URL . '/index.php?page=student/profile');
+        }
+        
+        $studentId = $_SESSION['student_id'] ?? 0;
+        $studentModel = new Student();
+        
+        $data = [
+            'first_name' => sanitize($_POST['first_name'] ?? ''),
+            'last_name' => sanitize($_POST['last_name'] ?? ''),
+            'middle_name' => sanitize($_POST['middle_name'] ?? ''),
+            'phone' => sanitize($_POST['phone'] ?? ''),
+            'address' => sanitize($_POST['address'] ?? ''),
+            'course' => sanitize($_POST['course'] ?? ''),
+            'year_level' => intval($_POST['year_level'] ?? 1),
+            'gender' => sanitize($_POST['gender'] ?? 'other'),
+            'emergency_contact_name' => sanitize($_POST['emergency_contact_name'] ?? ''),
+            'emergency_contact_phone' => sanitize($_POST['emergency_contact_phone'] ?? '')
+        ];
+        
+        $studentModel->update($studentId, $data);
+        showMessage('Profile updated!', 'success');
+        logActivity($_SESSION['user_id'], 'update_profile', 'Updated profile');
+        
+        redirect(BASE_URL . '/index.php?page=student/profile');
+    }
+    
+    // Owner profile update
+    if ($formAction === 'update_owner_profile' && $isLoggedIn && $userRole === 'owner') {
+        if (!validateCSRFToken($_POST['csrf_token'] ?? '')) {
+            showMessage('Invalid security token', 'danger');
+            redirect(BASE_URL . '/index.php?page=owner/profile');
+        }
+        
+        $ownerId = $_SESSION['owner_id'] ?? 0;
+        $ownerModel = new Owner();
+        
+        $data = [
+            'first_name' => sanitize($_POST['first_name'] ?? ''),
+            'last_name' => sanitize($_POST['last_name'] ?? ''),
+            'middle_name' => sanitize($_POST['middle_name'] ?? ''),
+            'phone' => sanitize($_POST['phone'] ?? ''),
+            'address' => sanitize($_POST['address'] ?? ''),
+            'gender' => sanitize($_POST['gender'] ?? 'other')
+        ];
+        
+        $ownerModel->update($ownerId, $data);
+        showMessage('Profile updated!', 'success');
+        logActivity($_SESSION['user_id'], 'update_profile', 'Updated profile');
+        
+        redirect(BASE_URL . '/index.php?page=owner/profile');
+    }
+    
+    // Student reservation
+    if ($formAction === 'submit_reservation' && $isLoggedIn && $userRole === 'student') {
+        if (!validateCSRFToken($_POST['csrf_token'] ?? '')) {
+            showMessage('Invalid security token', 'danger');
+            redirect(BASE_URL . '/index.php?page=student/search');
+        }
+        
+        $studentId = $_SESSION['student_id'] ?? 0;
+        $bhId = intval($_POST['boarding_house_id'] ?? 0);
+        $roomId = intval($_POST['room_id'] ?? 0);
+        $moveInDate = trim((string)($_POST['move_in_date'] ?? ''));
+        $duration = intval($_POST['duration'] ?? 1);
+
+        $date = DateTime::createFromFormat('!Y-m-d', $moveInDate);
+        $dateErrors = DateTime::getLastErrors();
+        if (!$date || ($dateErrors && ($dateErrors['warning_count'] || $dateErrors['error_count'])) || $date->format('Y-m-d') !== $moveInDate || $date < new DateTime('today') || $duration < 1 || $duration > 24) {
+            showMessage('Choose a valid move-in date and a duration between 1 and 24 months.', 'danger');
+            redirect(BASE_URL . '/index.php?page=student/boarding-house&id=' . $bhId);
+        }
+
+        $bhModel = new BoardingHouse();
+        $boardingHouse = $bhModel->getById($bhId);
+        if (!$boardingHouse || $boardingHouse['accreditation_status'] !== 'approved' || !(int)$boardingHouse['is_active']) {
+            showMessage('That boarding house is not currently accepting reservations.', 'danger');
+            redirect(BASE_URL . '/index.php?page=student/search');
+        }
+
+        $roomModel = new Room();
+        $room = $roomModel->getById($roomId);
+        if (!$room || (int)$room['boarding_house_id'] !== $bhId || !(int)$room['is_available'] || (int)$room['current_occupancy'] >= (int)$room['capacity']) {
+            showMessage('Choose an available room in this boarding house.', 'danger');
+            redirect(BASE_URL . '/index.php?page=student/boarding-house&id=' . $bhId);
+        }
+
+        $resModel = new Reservation();
+        
+        $moveIn = new DateTime($moveInDate);
+        $moveOut = clone $moveIn;
+        $moveOut->add(new DateInterval('P' . $duration . 'M'));
+        
+        $data = [
+            'student_id' => $studentId,
+            'boarding_house_id' => $bhId,
+            'room_id' => $roomId > 0 ? $roomId : null,
+            'move_in_date' => $moveInDate,
+            'move_out_date' => $moveOut->format('Y-m-d'),
+            'duration_months' => $duration,
+            'status' => 'pending',
+            'notes' => sanitize($_POST['notes'] ?? '')
+        ];
+        
+        $db->beginTransaction();
+        try {
+            $db->query('SELECT id FROM students WHERE id = :student_id FOR UPDATE');
+            $db->bind('student_id', $studentId);
+            if (!$db->single()) {
+                throw new RuntimeException('Student profile not found.');
+            }
+            $db->query("SELECT id FROM reservations WHERE student_id = :student_id AND status IN ('pending', 'approved') LIMIT 1");
+            $db->bind('student_id', $studentId);
+            if ($db->single()) {
+                $db->rollBack();
+                showMessage('You already have a pending or approved reservation.', 'warning');
+                redirect(BASE_URL . '/index.php?page=student/reservations');
+            }
+            if (!$resModel->create($data)) {
+                throw new RuntimeException('Reservation could not be created.');
+            }
+            $db->commit();
+        } catch (Throwable $e) {
+            if ($db->getConnection()->inTransaction()) {
+                $db->rollBack();
+            }
+            error_log('BHMSS reservation submission failed: ' . $e->getMessage());
+            showMessage('Reservation could not be saved. Please try again.', 'danger');
+            redirect(BASE_URL . '/index.php?page=student/boarding-house&id=' . $bhId);
+        }
+        showMessage('Reservation submitted!', 'success');
+        logActivity($_SESSION['user_id'], 'submit_reservation', 'Submitted reservation for BH #' . $bhId);
+        
+        redirect(BASE_URL . '/index.php?page=student/reservations');
+    }
+    
+    // Admin reject user (POST form)
+    if ($formAction === 'reject_user' && $isLoggedIn && $userRole === 'admin') {
+        if (!validateCSRFToken($_POST['csrf_token'] ?? '')) {
+            showMessage('Invalid security token', 'danger');
+            redirect(BASE_URL . '/index.php?page=admin/users');
+        }
+        
+        $userId = intval($_POST['user_id'] ?? 0);
+        $reason = sanitize($_POST['rejection_reason'] ?? '');
+        
+        if ($userId > 0) {
+            $userModel = new User();
+            $user = $userModel->getById($userId);
+            
+            if ($user) {
+                // Delete the user (rejected registration)
+                $userModel->delete($userId);
+                showMessage('User registration rejected and removed.', 'info');
+                logActivity($_SESSION['user_id'], 'reject_user', 'Rejected user #' . $userId . ' (' . $user['email'] . ') - Reason: ' . $reason);
+                
+                // Send notification to user if they exist
+                $notificationModel = new Notification();
+                $notificationModel->send($userId, 'Registration Rejected', 'Your registration has been rejected. Reason: ' . $reason, 'danger');
+            }
+        }
+        
+        redirect(BASE_URL . '/index.php?page=admin/users');
+    }
+    
+    // Student feedback
+    if ($formAction === 'submit_feedback' && $isLoggedIn && $userRole === 'student') {
+        if (!validateCSRFToken($_POST['csrf_token'] ?? '')) {
+            showMessage('Invalid security token', 'danger');
+            redirect(BASE_URL . '/index.php?page=student/search');
+        }
+        
+        $studentId = $_SESSION['student_id'] ?? 0;
+        $bhId = intval($_POST['boarding_house_id'] ?? 0);
+        $rating = intval($_POST['rating'] ?? 5);
+        $comment = sanitize($_POST['comment'] ?? '');
+        $feedbackModel = new Feedback();
+        $bhModel = new BoardingHouse();
+        $boardingHouse = $bhModel->getById($bhId);
+
+        if ($bhId < 1 || !$boardingHouse || ($boardingHouse['accreditation_status'] ?? '') !== 'approved') {
+            showMessage('Please select an approved boarding house.', 'danger');
+            redirect(BASE_URL . '/index.php?page=student/feedback');
+        }
+        if ($rating < 1 || $rating > 5) {
+            showMessage('Rating must be between 1 and 5.', 'danger');
+            redirect(BASE_URL . '/index.php?page=student/feedback');
+        }
+        if ($feedbackModel->hasReviewed($studentId, $bhId)) {
+            showMessage('You have already submitted feedback for this boarding house.', 'warning');
+            redirect(BASE_URL . '/index.php?page=student/feedback');
+        }
+        
+        $data = [
+            'student_id' => $studentId,
+            'boarding_house_id' => $bhId,
+            'rating' => $rating,
+            'comment' => $comment,
+            'status' => 'pending'
+        ];
+        
+        $feedbackModel->create($data);
+        showMessage('Thank you for your feedback!', 'success');
+        logActivity($_SESSION['user_id'], 'submit_feedback', 'Submitted feedback for BH #' . $bhId);
+        redirect(BASE_URL . '/index.php?page=student/feedback');
+    }
+
+    if ($formAction === 'send_emergency' && $isLoggedIn && $userRole === 'admin') {
+        if (!validateCSRFToken($_POST['csrf_token'] ?? '')) {
+            showMessage('Invalid security token', 'danger');
+            redirect(BASE_URL . '/index.php?page=admin/emergency');
+        }
+
+        $title = trim((string)($_POST['title'] ?? ''));
+        $message = trim((string)($_POST['message'] ?? ''));
+        $target = (string)($_POST['target_type'] ?? '');
+        $priority = (string)($_POST['priority'] ?? 'medium');
+        if ($title === '' || $message === '' || strlen($title) > 150 || !in_array($target, ['all', 'student', 'owner'], true) || !in_array($priority, ['low', 'medium', 'high', 'critical'], true)) {
+            showMessage('Provide a title, message, valid audience, and priority.', 'danger');
+            redirect(BASE_URL . '/index.php?page=admin/emergency');
+        }
+
+        $roleCondition = $target === 'all' ? '' : ' AND role = :role';
+        $db->query("SELECT id FROM users WHERE status = 'active'" . $roleCondition);
+        if ($target !== 'all') {
+            $db->bind('role', $target);
+        }
+        $recipientIds = array_column($db->resultSet(), 'id');
+        if (!$recipientIds) {
+            showMessage('There are no active users in the selected audience.', 'warning');
+            redirect(BASE_URL . '/index.php?page=admin/emergency');
+        }
+
+        $broadcastTitle = strtoupper($priority) === 'MEDIUM' ? sanitize($title) : '[' . strtoupper($priority) . '] ' . sanitize($title);
+        (new Notification())->sendEmergency($recipientIds, $broadcastTitle, sanitize($message));
+        $db->insert('emergency_broadcasts', [
+            'admin_id' => $_SESSION['user_id'],
+            'title' => $broadcastTitle,
+            'message' => sanitize($message),
+            'target_type' => $target === 'owner' ? 'owner' : ($target === 'student' ? 'student' : 'all'),
+            'status' => 'sent',
+            'sent_at' => date('Y-m-d H:i:s')
+        ]);
+        logActivity($_SESSION['user_id'], 'emergency_broadcast', 'Broadcast sent to ' . count($recipientIds) . ' users');
+        showMessage('Emergency broadcast sent to ' . count($recipientIds) . ' active users.', 'success');
+        redirect(BASE_URL . '/index.php?page=admin/emergency');
+    }
+}
+
+// Auth routes (no authentication required)
+$authPages = ['home', 'auth/login', 'auth/register', 'auth/register-owner'];
+
+// Redirect to appropriate dashboard if already logged in
+if ($isLoggedIn && in_array($page, ['home', 'auth/login', 'auth/register', 'auth/register-owner'])) {
+    if ($userRole === 'admin') {
+        redirect(BASE_URL . '/admin/dashboard');
+    } elseif ($userRole === 'owner') {
+        redirect(BASE_URL . '/owner/dashboard');
+    } elseif ($userRole === 'student') {
+        redirect(BASE_URL . '/student/dashboard');
+    }
+}
+
+// Route handling
+switch ($page) {
+    // Public pages
+    case 'home':
+        if ($isLoggedIn) {
+            if ($userRole === 'admin') redirect(BASE_URL . '/admin/dashboard');
+            elseif ($userRole === 'owner') redirect(BASE_URL . '/owner/dashboard');
+            elseif ($userRole === 'student') redirect(BASE_URL . '/student/dashboard');
+        }
+        $homeStats = [
+            'houses' => (int)($db->single("SELECT COUNT(*) AS count FROM boarding_houses WHERE accreditation_status = 'approved' AND is_active = 1")['count'] ?? 0),
+            'students' => (int)($db->single("SELECT COUNT(*) AS count FROM students s JOIN users u ON s.user_id = u.id WHERE u.status = 'active'")['count'] ?? 0),
+            'rooms' => (int)($db->single("SELECT COUNT(*) AS count FROM rooms r JOIN boarding_houses bh ON r.boarding_house_id = bh.id WHERE r.is_available = 1 AND r.current_occupancy < r.capacity AND bh.accreditation_status = 'approved' AND bh.is_active = 1")['count'] ?? 0),
+            'radius' => getSystemSetting('radius_limit', RADIUS_LIMIT)
+        ];
+        include VIEW_PATH . 'home.php';
+        break;
+        
+    case 'auth/login':
+        include VIEW_PATH . 'auth/login.php';
+        break;
+        
+    case 'auth/register':
+        include VIEW_PATH . 'auth/register.php';
+        break;
+        
+    case 'auth/register-owner':
+        include VIEW_PATH . 'auth/register_owner.php';
+        break;
+        
+    case 'login':
+        // Handle login form submission
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            // Check rate limiting
+            $rateLimit = isRateLimited('login');
+            if ($rateLimit['limited']) {
+                showMessage('Too many login attempts. Please try again later.', 'danger');
+                redirect(BASE_URL . '/index.php?page=auth/login');
+            }
+            
+            $email = sanitize($_POST['email'] ?? '');
+            $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
+            
+            if (!validateCSRFToken($_POST['csrf_token'] ?? '')) {
+                showMessage('Invalid security token', 'danger');
+                redirect(BASE_URL . '/index.php?page=auth/login');
+            }
+            
+            // Validate email format
+            if (!validateEmail($email)) {
+                showMessage('Invalid email format', 'danger');
+                redirect(BASE_URL . '/index.php?page=auth/login');
+            }
+            
+            $userModel = new User();
+            $user = $userModel->verifyPassword($email, $password);
+            
+            if ($user && $user['status'] === 'active') {
+                // Regenerate session ID to prevent session fixation
+                session_regenerate_id(true);
+                
+                $_SESSION['user_id'] = $user['id'];
+                $_SESSION['user_role'] = $user['role'];
+                $_SESSION['user_email'] = $user['email'];
+                $_SESSION['login_time'] = time();
+                $_SESSION['last_activity'] = time();
+                
+                // Clear any rate limit on successful login
+                clearRateLimit('login');
+                
+                logActivity($user['id'], 'login', 'User logged in');
+                
+                if ($user['role'] === 'admin') {
+                    redirect(BASE_URL . '/admin/dashboard');
+                } elseif ($user['role'] === 'owner') {
+                    redirect(BASE_URL . '/owner/dashboard');
+                } elseif ($user['role'] === 'student') {
+                    redirect(BASE_URL . '/student/dashboard');
+                }
+            } else {
+                // Record failed attempt
+                recordFailedAttempt('login');
+                showMessage('Invalid email or password', 'danger');
+                redirect(BASE_URL . '/index.php?page=auth/login');
+            }
+        } else {
+            redirect(BASE_URL . '/index.php?page=auth/login');
+        }
+        break;
+        
+    case 'register':
+        // Handle student registration
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $data = [
+                'role' => 'student',
+                'email' => strtolower(trim((string)($_POST['email'] ?? ''))),
+                'password' => $_POST['password'] ?? '',
+                'status' => 'active'
+            ];
+            
+            if (!validateCSRFToken($_POST['csrf_token'] ?? '')) {
+                showMessage('Invalid security token', 'danger');
+                redirect(BASE_URL . '/index.php?page=auth/register');
+            }
+            $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
+            $confirmPassword = is_string($_POST['confirm_password'] ?? null) ? $_POST['confirm_password'] : '';
+            if (!validateEmail($data['email'])) {
+                showMessage('Please enter a valid email address.', 'danger');
+                redirect(BASE_URL . '/index.php?page=auth/register');
+            }
+            $passwordValidation = validatePassword($password);
+            if ($passwordValidation !== true) {
+                showMessage(implode(' ', $passwordValidation), 'danger');
+                redirect(BASE_URL . '/index.php?page=auth/register');
+            }
+            if ($password !== $confirmPassword) {
+                showMessage('Passwords do not match', 'danger');
+                redirect(BASE_URL . '/index.php?page=auth/register');
+            }
+            $data['password'] = $password;
+            
+            $userModel = new User();
+            $studentIdValue = is_string($_POST['student_id'] ?? null) ? trim($_POST['student_id']) : '';
+            $firstName = is_string($_POST['first_name'] ?? null) ? trim($_POST['first_name']) : '';
+            $lastName = is_string($_POST['last_name'] ?? null) ? trim($_POST['last_name']) : '';
+            $yearLevel = filter_var($_POST['year_level'] ?? null, FILTER_VALIDATE_INT);
+            $gender = (string)sanitize($_POST['gender'] ?? 'other');
+            $phone = (string)sanitize($_POST['phone'] ?? '');
+            if (!validateStudentId($studentIdValue) || $firstName === '' || $lastName === '' || strlen($firstName) > 50 || strlen($lastName) > 50
+                || $yearLevel === false || $yearLevel < 1 || $yearLevel > 4 || !in_array($gender, ['male', 'female', 'other'], true)
+                || ($phone !== '' && !validatePhone($phone))) {
+                showMessage('Enter a valid student ID, name, year level, gender, and phone number.', 'danger');
+                redirect(BASE_URL . '/index.php?page=auth/register');
+            }
+            if ($userModel->emailExists($data['email'])) {
+                showMessage('Email already registered', 'danger');
+                redirect(BASE_URL . '/index.php?page=auth/register');
+            }
+            $studentModel = new Student();
+            if ($studentModel->studentIdExists($studentIdValue)) {
+                showMessage('Student ID already registered.', 'danger');
+                redirect(BASE_URL . '/index.php?page=auth/register');
+            }
+
+            $db->beginTransaction();
+            try {
+                $userId = $userModel->create($data);
+                $studentData = [
+                    'user_id' => $userId,
+                    'student_id' => sanitize($studentIdValue),
+                    'first_name' => sanitize($firstName),
+                    'last_name' => sanitize($lastName),
+                    'middle_name' => sanitize($_POST['middle_name'] ?? ''),
+                    'phone' => sanitize($_POST['phone'] ?? ''),
+                    'course' => sanitize($_POST['course'] ?? ''),
+                    'year_level' => $yearLevel,
+                    'gender' => $gender,
+                    'address' => sanitize($_POST['address'] ?? ''),
+                    'is_unifast_scholar' => isset($_POST['is_unifast_scholar']) ? 1 : 0
+                ];
+                $profileId = $userId ? $studentModel->create($studentData) : false;
+                if (!$userId || !$profileId) {
+                    throw new RuntimeException('Student registration could not be completed.');
+                }
+                $db->commit();
+                logActivity($userId, 'register', 'Student registered');
+                showMessage('Registration successful! Please login.', 'success');
+                redirect(BASE_URL . '/index.php?page=auth/login');
+            } catch (Throwable $e) {
+                if ($db->getConnection()->inTransaction()) {
+                    $db->rollBack();
+                }
+                error_log('BHMSS student registration failed: ' . $e->getMessage());
+                showMessage('Registration failed. Please try again.', 'danger');
+                redirect(BASE_URL . '/index.php?page=auth/register');
+            }
+        }
+        break;
+        
+    case 'register-owner':
+        // Handle owner registration
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $data = [
+                'role' => 'owner',
+                'email' => strtolower(trim((string)($_POST['email'] ?? ''))),
+                'password' => $_POST['password'] ?? '',
+                'status' => 'pending' // Requires admin approval
+            ];
+            
+            if (!validateCSRFToken($_POST['csrf_token'] ?? '')) {
+                showMessage('Invalid security token', 'danger');
+                redirect(BASE_URL . '/index.php?page=auth/register-owner');
+            }
+            $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
+            $confirmPassword = is_string($_POST['confirm_password'] ?? null) ? $_POST['confirm_password'] : '';
+            if (!validateEmail($data['email'])) {
+                showMessage('Please enter a valid email address', 'danger');
+                redirect(BASE_URL . '/index.php?page=auth/register-owner');
+            }
+            $passwordValidation = validatePassword($password);
+            if ($passwordValidation !== true) {
+                showMessage(implode(' ', $passwordValidation), 'danger');
+                redirect(BASE_URL . '/index.php?page=auth/register-owner');
+            }
+            if ($password !== $confirmPassword) {
+                showMessage('Passwords do not match', 'danger');
+                redirect(BASE_URL . '/index.php?page=auth/register-owner');
+            }
+            $data['password'] = $password;
+            
+            $requiredOwnerFields = ['first_name', 'last_name', 'phone', 'address', 'boarding_house_name', 'boarding_house_address'];
+            foreach ($requiredOwnerFields as $field) {
+                if (!is_string($_POST[$field] ?? null) || trim($_POST[$field]) === '') {
+                    showMessage('Please complete all required owner and boarding house details.', 'danger');
+                    redirect(BASE_URL . '/index.php?page=auth/register-owner');
+                }
+            }
+
+            $ownerPhone = sanitize($_POST['phone'] ?? '');
+            $ownerRates = [
+                'rental_single' => filter_var($_POST['rental_single'] ?? getSystemSetting('default_rental_single', DEFAULT_RENTAL_SINGLE), FILTER_VALIDATE_FLOAT),
+                'rental_double' => filter_var($_POST['rental_double'] ?? getSystemSetting('default_rental_double', DEFAULT_RENTAL_DOUBLE), FILTER_VALIDATE_FLOAT),
+                'rental_triple' => filter_var($_POST['rental_triple'] ?? getSystemSetting('default_rental_triple', DEFAULT_RENTAL_TRIPLE), FILTER_VALIDATE_FLOAT)
+            ];
+            if (!validatePhone($ownerPhone)) {
+                showMessage('Enter a valid Philippine phone number.', 'danger');
+                redirect(BASE_URL . '/index.php?page=auth/register-owner');
+            }
+            foreach ($ownerRates as $rate) {
+                if ($rate === false || $rate <= 0 || $rate > 10000000) {
+                    showMessage('Enter valid positive monthly room rates.', 'danger');
+                    redirect(BASE_URL . '/index.php?page=auth/register-owner');
+                }
+            }
+
+            $userModel = new User();
+            if ($userModel->emailExists($data['email'])) {
+                showMessage('Email already registered', 'danger');
+                redirect(BASE_URL . '/index.php?page=auth/register-owner');
+            }
+            
+            $db->beginTransaction();
+            try {
+                $userId = $userModel->create($data);
+                if (!$userId) {
+                    throw new RuntimeException('Owner account could not be created.');
+                }
+                $ownerModel = new Owner();
+                $ownerData = [
+                    'user_id' => $userId,
+                    'first_name' => sanitize($_POST['first_name'] ?? ''),
+                    'last_name' => sanitize($_POST['last_name'] ?? ''),
+                    'phone' => sanitize($_POST['phone'] ?? ''),
+                    'address' => sanitize($_POST['address'] ?? '')
+                ];
+                
+                $ownerId = $ownerModel->create($ownerData);
+                if (!$ownerId) {
+                    throw new RuntimeException('Owner profile could not be created.');
+                }
+                $bhModel = new BoardingHouse();
+                $bhData = [
+                    'owner_id' => $ownerId,
+                    'name' => sanitize($_POST['boarding_house_name']),
+                    'address' => sanitize($_POST['boarding_house_address']),
+                    'description' => sanitize($_POST['description'] ?? ''),
+                    'rental_single' => $ownerRates['rental_single'],
+                    'rental_double' => $ownerRates['rental_double'],
+                    'rental_triple' => $ownerRates['rental_triple'],
+                    'accreditation_status' => 'pending'
+                ];
+                if (!$bhModel->create($bhData)) {
+                    throw new RuntimeException('Boarding house could not be created.');
+                }
+                $db->commit();
+                logActivity($userId, 'register', 'Owner registered');
+                showMessage('Registration submitted! Your account requires admin approval.', 'success');
+                redirect(BASE_URL . '/index.php?page=auth/login');
+            } catch (Throwable $e) {
+                if ($db->getConnection()->inTransaction()) {
+                    $db->rollBack();
+                }
+                error_log('BHMSS owner registration failed: ' . $e->getMessage());
+                showMessage('Registration failed. Please try again.', 'danger');
+                redirect(BASE_URL . '/index.php?page=auth/register-owner');
+            }
+        }
+        break;
+        
+    case 'logout':
+        // Require POST method for logout security
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect(BASE_URL . '/index.php?page=auth/login');
+        }
+        
+        // Validate CSRF token
+        if (!validateCSRFToken($_POST['csrf_token'] ?? '')) {
+            showMessage('Invalid security token', 'danger');
+            redirect(BASE_URL . '/index.php?page=auth/login');
+        }
+        
+        if ($isLoggedIn) {
+            logActivity($_SESSION['user_id'], 'logout', 'User logged out');
+        }
+        session_destroy();
+        showMessage('You have been logged out', 'info');
+        redirect(BASE_URL . '/index.php?page=auth/login');
+        break;
+        
+    // API Routes for real-time data
+    case 'api/admin-stats':
+        if (!$isLoggedIn || $userRole !== 'admin') {
+            header('Content-Type: application/json');
+            echo json_encode(['error' => 'Unauthorized']);
+            exit;
+        }
+        header('Content-Type: application/json');
+        echo json_encode(getAdminStatsAPI());
+        exit;
+        
+    case 'api/owner-stats':
+        if (!$isLoggedIn || $userRole !== 'owner') {
+            header('Content-Type: application/json');
+            echo json_encode(['error' => 'Unauthorized']);
+            exit;
+        }
+        $ownerId = $_SESSION['owner_id'] ?? 0;
+        $bhModel = new BoardingHouse();
+        $boardingHouse = $bhModel->getByOwnerId($ownerId);
+        $bhId = $boardingHouse['id'] ?? 0;
+        header('Content-Type: application/json');
+        echo json_encode(getOwnerStatsAPI($bhId));
+        exit;
+        
+    case 'api/student-stats':
+        if (!$isLoggedIn || $userRole !== 'student') {
+            header('Content-Type: application/json');
+            echo json_encode(['error' => 'Unauthorized']);
+            exit;
+        }
+        $studentId = $_SESSION['student_id'] ?? 0;
+        header('Content-Type: application/json');
+        echo json_encode(getStudentStatsAPI($studentId));
+        exit;
+        
+    case 'api/notifications':
+        if (!$isLoggedIn) {
+            header('Content-Type: application/json');
+            echo json_encode(['error' => 'Unauthorized']);
+            exit;
+        }
+        header('Content-Type: application/json');
+        echo json_encode([
+            'count' => getUnreadNotificationCountAPI($_SESSION['user_id']),
+            'notifications' => getNotificationsAPI($_SESSION['user_id'], 5)
+        ]);
+        exit;
+        
+    case 'api/refresh':
+        // Force refresh all data
+        if (!$isLoggedIn) {
+            header('Content-Type: application/json');
+            echo json_encode(['error' => 'Unauthorized']);
+            exit;
+        }
+        // Run auto-updates
+        $updater = new AutoUpdater();
+        $updater->runAllUpdates();
+        
+        header('Content-Type: application/json');
+        echo json_encode([
+            'success' => true,
+            'timestamp' => time()
+        ]);
+        exit;
+        
+    // Admin routes
+    case 'admin/dashboard':
+        if (!$isLoggedIn || $userRole !== 'admin') {
+            redirect(BASE_URL . '/index.php?page=auth/login');
+        }
+        
+        $title = 'Dashboard';
+        // Use fresh stats from API
+        $stats = getAdminStatsAPI();
+        
+        $recent_activities = $db->resultSet("SELECT al.*, u.email as user_email 
+            FROM activity_logs al 
+            LEFT JOIN users u ON al.user_id = u.id 
+            ORDER BY al.created_at DESC LIMIT 10");
+        
+        include VIEW_PATH . 'layout/header.php';
+        include VIEW_PATH . 'admin/dashboard.php';
+        include VIEW_PATH . 'layout/footer.php';
+        break;
+
+    case 'admin/report':
+        if (!$isLoggedIn || $userRole !== 'admin') {
+            redirect(BASE_URL . '/index.php?page=auth/login');
+        }
+
+        $reportType = (string)($_GET['type'] ?? '');
+        $headers = [];
+        $rows = [];
+        switch ($reportType) {
+            case 'students':
+                $headers = ['Student ID', 'First Name', 'Last Name', 'Email', 'Phone', 'Course', 'Year Level', 'Residency Verified'];
+                $rows = array_map(static function ($student) {
+                    return [$student['student_id'], $student['first_name'], $student['last_name'], $student['email'], $student['phone'], $student['course'], $student['year_level'], $student['residency_verified'] ? 'Yes' : 'No'];
+                }, (new Student())->getAll());
+                break;
+            case 'boarding_houses':
+                $headers = ['Name', 'Owner', 'Address', 'Accreditation Status', 'Rating', 'Distance (km)'];
+                $rows = array_map(static function ($house) {
+                    return [$house['name'], trim(($house['owner_first_name'] ?? '') . ' ' . ($house['owner_last_name'] ?? '')), $house['address'], $house['accreditation_status'], $house['rating'], $house['distance_from_campus']];
+                }, (new BoardingHouse())->getAll());
+                break;
+            case 'reservations':
+                $headers = ['Student ID', 'Student Name', 'Boarding House', 'Room', 'Move-in Date', 'Duration (months)', 'Status'];
+                $rows = array_map(static function ($reservation) {
+                    return [$reservation['student_id'], trim($reservation['student_first_name'] . ' ' . $reservation['student_last_name']), $reservation['boarding_house_name'], $reservation['room_number'], $reservation['move_in_date'], $reservation['duration_months'], $reservation['status']];
+                }, (new Reservation())->getAll());
+                break;
+            case 'payments':
+                $headers = ['Student ID', 'Student Name', 'Boarding House', 'Amount Due', 'Amount Paid', 'Status', 'Due Date', 'Paid Date', 'Method', 'Reference'];
+                $rows = array_map(static function ($payment) {
+                    return [$payment['student_id'], trim($payment['student_first_name'] . ' ' . $payment['student_last_name']), $payment['boarding_house_name'], $payment['amount'], $payment['amount_paid'], $payment['status'], $payment['due_date'], $payment['paid_date'], $payment['payment_method'], $payment['reference_number']];
+                }, (new Payment())->getAll());
+                break;
+            case 'occupancy':
+                $headers = ['Boarding House', 'Rooms', 'Capacity', 'Current Occupancy', 'Occupancy Rate (%)'];
+                $houses = (new BoardingHouse())->getAll(['status' => 'approved']);
+                $rows = array_map(static function ($house) {
+                    $capacity = (int)($house['total_capacity'] ?? 0);
+                    $occupancy = (int)($house['total_occupancy'] ?? 0);
+                    return [$house['name'], $house['room_count'], $capacity, $occupancy, $capacity > 0 ? round($occupancy / $capacity * 100, 1) : 0];
+                }, $houses);
+                break;
+            default:
+                showMessage('Unknown report type.', 'danger');
+                redirect(BASE_URL . '/index.php?page=admin/reports');
+        }
+
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="bhmss_' . $reportType . '_report.csv"');
+        $output = fopen('php://output', 'w');
+        fwrite($output, "\xEF\xBB\xBF");
+        fputcsv($output, $headers);
+        foreach ($rows as $row) {
+            $safeRow = array_map(static function ($cell) {
+                $value = (string)($cell ?? '');
+                return preg_match('/^[\s]*[=+@\-]/', $value) ? "'" . $value : $value;
+            }, $row);
+            fputcsv($output, $safeRow);
+        }
+        fclose($output);
+        exit;
+        
+    case 'admin/boarding-houses':
+        if (!$isLoggedIn || $userRole !== 'admin') {
+            redirect(BASE_URL . '/index.php?page=auth/login');
+        }
+        
+        $title = 'Boarding Houses';
+        $bhModel = new BoardingHouse();
+        $status = $_GET['status'] ?? '';
+        $filters = [];
+        if ($status) $filters['status'] = $status;
+        
+        $boarding_houses = $bhModel->getAll($filters);
+        
+        include VIEW_PATH . 'layout/header.php';
+        include VIEW_PATH . 'admin/boarding_houses.php';
+        include VIEW_PATH . 'layout/footer.php';
+        break;
+        
+    case 'admin/students':
+        if (!$isLoggedIn || $userRole !== 'admin') {
+            redirect(BASE_URL . '/index.php?page=auth/login');
+        }
+        
+        $title = 'Students';
+        $studentModel = new Student();
+        $search = $_GET['search'] ?? '';
+        $students = $studentModel->getAll($search);
+        
+        include VIEW_PATH . 'layout/header.php';
+        include VIEW_PATH . 'admin/students.php';
+        include VIEW_PATH . 'layout/footer.php';
+        break;
+        
+    case 'admin/reservations':
+        if (!$isLoggedIn || $userRole !== 'admin') {
+            redirect(BASE_URL . '/index.php?page=auth/login');
+        }
+        
+        $title = 'Reservations';
+        $resModel = new Reservation();
+        $reservations = $resModel->getAll();
+        
+        include VIEW_PATH . 'layout/header.php';
+        include VIEW_PATH . 'admin/reservations.php';
+        include VIEW_PATH . 'layout/footer.php';
+        break;
+        
+    case 'admin/payments':
+        if (!$isLoggedIn || $userRole !== 'admin') {
+            redirect(BASE_URL . '/index.php?page=auth/login');
+        }
+        
+        $title = 'Payments';
+        $paymentModel = new Payment();
+        $payments = $paymentModel->getAll();
+        
+        include VIEW_PATH . 'layout/header.php';
+        include VIEW_PATH . 'admin/payments.php';
+        include VIEW_PATH . 'layout/footer.php';
+        break;
+        
+    // Owner routes
+    case 'owner/dashboard':
+        if (!$isLoggedIn || $userRole !== 'owner') {
+            redirect(BASE_URL . '/index.php?page=auth/login');
+        }
+        
+        $title = 'Dashboard';
+        
+        $ownerModel = new Owner();
+        $owner = $ownerModel->getByUserId($_SESSION['user_id']);
+        
+        // Handle case where owner record doesn't exist yet
+        if (!$owner) {
+            $owner = ['id' => 0, 'first_name' => 'Owner'];
+            $_SESSION['owner_id'] = 0;
+        } else {
+            $_SESSION['owner_id'] = $owner['id'];
+        }
+        
+        $bhModel = new BoardingHouse();
+        $boarding_house = $bhModel->getByOwnerId($owner['id'] ?? 0);
+        
+        $bhId = $boarding_house['id'] ?? 0;
+        
+        // Use fresh stats from API
+        $stats = getOwnerStatsAPI($bhId);
+        
+        include VIEW_PATH . 'layout/header.php';
+        include VIEW_PATH . 'owner/dashboard.php';
+        include VIEW_PATH . 'layout/footer.php';
+        break;
+        
+    case 'owner/boarding-house':
+        if (!$isLoggedIn || $userRole !== 'owner') {
+            redirect(BASE_URL . '/index.php?page=auth/login');
+        }
+        
+        $title = 'My Boarding House';
+        $ownerId = $_SESSION['owner_id'] ?? 0;
+        
+        $bhModel = new BoardingHouse();
+        $boarding_house = $bhModel->getByOwnerId($ownerId);
+        
+        // Get boarding house statistics
+        $room_count = 0;
+        $tenant_count = 0;
+        $pending_payments = 0;
+        
+        if ($boarding_house) {
+            $roomModel = new Room();
+            $rooms = $roomModel->getByBoardingHouseId($boarding_house['id']);
+            $room_count = count($rooms);
+            
+            // Count tenants from approved reservations
+            $resModel = new Reservation();
+            $reservations = $resModel->getByBoardingHouseId($boarding_house['id']);
+            $tenant_count = count(array_filter($reservations, function($r) {
+                return $r['status'] === 'approved';
+            }));
+            
+            // Count pending payments
+            $paymentModel = new Payment();
+            $payments = $paymentModel->getByBoardingHouseId($boarding_house['id']);
+            $pending_payments = count(array_filter($payments, function($p) {
+                return in_array($p['status'], ['unpaid', 'partial', 'overdue']);
+            }));
+        }
+        
+        include VIEW_PATH . 'layout/header.php';
+        include VIEW_PATH . 'owner/boarding_house.php';
+        include VIEW_PATH . 'layout/footer.php';
+        break;
+        
+    case 'owner/rooms':
+        if (!$isLoggedIn || $userRole !== 'owner') {
+            redirect(BASE_URL . '/index.php?page=auth/login');
+        }
+        
+        $title = 'Rooms';
+        $ownerId = $_SESSION['owner_id'] ?? 0;
+        
+        $bhModel = new BoardingHouse();
+        $boarding_house = $bhModel->getByOwnerId($ownerId);
+        
+        $roomModel = new Room();
+        $rooms = $roomModel->getByBoardingHouseId($boarding_house['id'] ?? 0);
+        
+        include VIEW_PATH . 'layout/header.php';
+        include VIEW_PATH . 'owner/rooms.php';
+        include VIEW_PATH . 'layout/footer.php';
+        break;
+        
+    case 'owner/reservations':
+        if (!$isLoggedIn || $userRole !== 'owner') {
+            redirect(BASE_URL . '/index.php?page=auth/login');
+        }
+        
+        $title = 'Reservations';
+        $ownerId = $_SESSION['owner_id'] ?? 0;
+        
+        $bhModel = new BoardingHouse();
+        $boarding_house = $bhModel->getByOwnerId($ownerId);
+        
+        $resModel = new Reservation();
+        $reservations = $resModel->getByBoardingHouseId($boarding_house['id'] ?? 0);
+        
+        include VIEW_PATH . 'layout/header.php';
+        include VIEW_PATH . 'owner/reservations.php';
+        include VIEW_PATH . 'layout/footer.php';
+        break;
+        
+    // Student routes
+    case 'student/dashboard':
+        if (!$isLoggedIn || $userRole !== 'student') {
+            redirect(BASE_URL . '/index.php?page=auth/login');
+        }
+        
+        $title = 'Dashboard';
+        $studentModel = new Student();
+        $student = $studentModel->getByUserId($_SESSION['user_id']);
+        $_SESSION['student_id'] = $student['id'] ?? 0;
+        
+        $stats = [
+            'total_reservations' => (new Reservation())->count(['student_id' => $student['id'] ?? 0]),
+            'active_reservations' => (new Reservation())->count(['student_id' => $student['id'] ?? 0, 'status' => 'approved']),
+            'pending_reservations' => (new Reservation())->count(['student_id' => $student['id'] ?? 0, 'status' => 'pending']),
+            'balance' => (new Payment())->getStudentBalance($student['id'] ?? 0)
+        ];
+        
+        $resModel = new Reservation();
+        $reservations = $resModel->getByStudentId($student['id'] ?? 0);
+        
+        include VIEW_PATH . 'layout/header.php';
+        include VIEW_PATH . 'student/dashboard.php';
+        include VIEW_PATH . 'layout/footer.php';
+        break;
+        
+    case 'student/search':
+        if (!$isLoggedIn || $userRole !== 'student') {
+            redirect(BASE_URL . '/index.php?page=auth/login');
+        }
+        
+        $title = 'Search Boarding Houses';
+        $search = $_GET['search'] ?? '';
+        $filters = [
+            'max_price' => $_GET['max_price'] ?? '',
+            'within_radius' => isset($_GET['within_radius']) ? 1 : 0
+        ];
+        
+        $bhModel = new BoardingHouse();
+        $boarding_houses = $bhModel->search($search, $filters);
+        
+        include VIEW_PATH . 'layout/header.php';
+        include VIEW_PATH . 'student/search.php';
+        include VIEW_PATH . 'layout/footer.php';
+        break;
+
+    case 'student/boarding-house':
+        if (!$isLoggedIn || $userRole !== 'student') {
+            redirect(BASE_URL . '/index.php?page=auth/login');
+        }
+
+        $bhModel = new BoardingHouse();
+        $boarding_house = $bhModel->getById(max(0, (int)($_GET['id'] ?? 0)));
+        if (!$boarding_house || $boarding_house['accreditation_status'] !== 'approved' || !(int)$boarding_house['is_active']) {
+            http_response_code(404);
+            showMessage('Boarding house not found.', 'warning');
+            redirect(BASE_URL . '/index.php?page=student/search');
+        }
+        $rooms = (new Room())->getAvailable($boarding_house['id']);
+        $title = 'Boarding House Details';
+        include VIEW_PATH . 'layout/header.php';
+        include VIEW_PATH . 'student/boarding_house.php';
+        include VIEW_PATH . 'layout/footer.php';
+        break;
+        
+    case 'student/reservations':
+        if (!$isLoggedIn || $userRole !== 'student') {
+            redirect(BASE_URL . '/index.php?page=auth/login');
+        }
+        
+        $title = 'My Reservations';
+        $studentId = $_SESSION['student_id'] ?? 0;
+        
+        $resModel = new Reservation();
+        $reservations = $resModel->getByStudentId($studentId);
+        
+        include VIEW_PATH . 'layout/header.php';
+        include VIEW_PATH . 'student/reservations.php';
+        include VIEW_PATH . 'layout/footer.php';
+        break;
+        
+    case 'student/payments':
+        if (!$isLoggedIn || $userRole !== 'student') {
+            redirect(BASE_URL . '/index.php?page=auth/login');
+        }
+        
+        $title = 'My Payments';
+        $studentId = $_SESSION['student_id'] ?? 0;
+        
+        $paymentModel = new Payment();
+        $payments = $paymentModel->getByStudentId($studentId);
+        
+        include VIEW_PATH . 'layout/header.php';
+        include VIEW_PATH . 'student/payments.php';
+        include VIEW_PATH . 'layout/footer.php';
+        break;
+        
+    case 'student/feedback':
+        if (!$isLoggedIn || $userRole !== 'student') {
+            redirect(BASE_URL . '/index.php?page=auth/login');
+        }
+        
+        $title = 'Feedback';
+        
+        include VIEW_PATH . 'layout/header.php';
+        include VIEW_PATH . 'student/feedback.php';
+        include VIEW_PATH . 'layout/footer.php';
+        break;
+        
+    case 'student/profile':
+        if (!$isLoggedIn || $userRole !== 'student') {
+            redirect(BASE_URL . '/index.php?page=auth/login');
+        }
+        
+        $title = 'My Profile';
+        $studentModel = new Student();
+        $student = $studentModel->getByUserId($_SESSION['user_id']);
+        
+        include VIEW_PATH . 'layout/header.php';
+        include VIEW_PATH . 'student/profile.php';
+        include VIEW_PATH . 'layout/footer.php';
+        break;
+        
+    // Owner additional routes
+    case 'owner/payments':
+        if (!$isLoggedIn || $userRole !== 'owner') {
+            redirect(BASE_URL . '/index.php?page=auth/login');
+        }
+        
+        $title = 'Payments';
+        $ownerId = $_SESSION['owner_id'] ?? 0;
+        
+        $bhModel = new BoardingHouse();
+        $boarding_house = $bhModel->getByOwnerId($ownerId);
+        
+        $paymentModel = new Payment();
+        $payments = $paymentModel->getByBoardingHouseId($boarding_house['id'] ?? 0);
+        
+        include VIEW_PATH . 'layout/header.php';
+        include VIEW_PATH . 'owner/payments.php';
+        include VIEW_PATH . 'layout/footer.php';
+        break;
+        
+    case 'owner/feedback':
+        if (!$isLoggedIn || $userRole !== 'owner') {
+            redirect(BASE_URL . '/index.php?page=auth/login');
+        }
+        
+        $title = 'Feedback';
+        
+        include VIEW_PATH . 'layout/header.php';
+        include VIEW_PATH . 'owner/feedback.php';
+        include VIEW_PATH . 'layout/footer.php';
+        break;
+        
+    case 'owner/profile':
+        if (!$isLoggedIn || $userRole !== 'owner') {
+            redirect(BASE_URL . '/index.php?page=auth/login');
+        }
+        
+        $title = 'My Profile';
+        $ownerModel = new Owner();
+        $owner = $ownerModel->getByUserId($_SESSION['user_id']);
+        
+        include VIEW_PATH . 'layout/header.php';
+        include VIEW_PATH . 'owner/profile.php';
+        include VIEW_PATH . 'layout/footer.php';
+        break;
+        
+    // Admin additional routes
+    case 'admin/feedback':
+        if (!$isLoggedIn || $userRole !== 'admin') {
+            redirect(BASE_URL . '/index.php?page=auth/login');
+        }
+        
+        $title = 'Feedback';
+        $feedbackModel = new Feedback();
+        $feedbacks = $feedbackModel->getAll();
+        
+        include VIEW_PATH . 'layout/header.php';
+        include VIEW_PATH . 'admin/feedback.php';
+        include VIEW_PATH . 'layout/footer.php';
+        break;
+        
+    case 'admin/emergency':
+        if (!$isLoggedIn || $userRole !== 'admin') {
+            redirect(BASE_URL . '/index.php?page=auth/login');
+        }
+        
+        $title = 'Emergency';
+        
+        include VIEW_PATH . 'layout/header.php';
+        include VIEW_PATH . 'admin/emergency.php';
+        include VIEW_PATH . 'layout/footer.php';
+        break;
+        
+    case 'admin/reports':
+        if (!$isLoggedIn || $userRole !== 'admin') {
+            redirect(BASE_URL . '/index.php?page=auth/login');
+        }
+        
+        $title = 'Reports';
+        
+        include VIEW_PATH . 'layout/header.php';
+        include VIEW_PATH . 'admin/reports.php';
+        include VIEW_PATH . 'layout/footer.php';
+        break;
+        
+    case 'admin/users':
+        if (!$isLoggedIn || $userRole !== 'admin') {
+            redirect(BASE_URL . '/index.php?page=auth/login');
+        }
+        
+        $title = 'Users';
+        
+        include VIEW_PATH . 'layout/header.php';
+        include VIEW_PATH . 'admin/users.php';
+        include VIEW_PATH . 'layout/footer.php';
+        break;
+        
+    case 'admin/logs':
+        if (!$isLoggedIn || $userRole !== 'admin') {
+            redirect(BASE_URL . '/index.php?page=auth/login');
+        }
+        
+        $title = 'Activity Logs';
+        $logs = $db->resultSet("SELECT * FROM activity_logs ORDER BY created_at DESC LIMIT 100");
+        
+        include VIEW_PATH . 'layout/header.php';
+        include VIEW_PATH . 'admin/logs.php';
+        include VIEW_PATH . 'layout/footer.php';
+        break;
+        
+    case 'admin/settings':
+        if (!$isLoggedIn || $userRole !== 'admin') {
+            redirect(BASE_URL . '/index.php?page=auth/login');
+        }
+        
+        $title = 'Settings';
+        
+        include VIEW_PATH . 'layout/header.php';
+        include VIEW_PATH . 'admin/settings.php';
+        include VIEW_PATH . 'layout/footer.php';
+        break;
+        
+    case 'admin/profile':
+        if (!$isLoggedIn || $userRole !== 'admin') {
+            redirect(BASE_URL . '/index.php?page=auth/login');
+        }
+        
+        $title = 'My Profile';
+        
+        include VIEW_PATH . 'layout/header.php';
+        include VIEW_PATH . 'admin/profile.php';
+        include VIEW_PATH . 'layout/footer.php';
+        break;
+        
+    // Default - 404
+    default:
+        http_response_code(404);
+        echo '<div class="container py-5"><div class="alert alert-danger"><h4>404 - Page Not Found</h4><p>The page you are looking for does not exist.</p></div></div>';
+        break;
+}
