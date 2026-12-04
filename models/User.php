@@ -17,7 +17,54 @@ class User {
      */
     public function create($data) {
         $data['password'] = password_hash($data['password'], PASSWORD_BCRYPT);
-        return $this->db->insert($this->table, $data);
+        return $this->createWithPasswordHash($data);
+    }
+
+    public function createWithPasswordHash($data) {
+        if (empty($data['password']) || !password_get_info($data['password'])['algo']) {
+            return false;
+        }
+        $role = $data['role'] ?? '';
+        $prefix = ['student' => 'SB', 'owner' => 'LL', 'admin' => 'ADMIN'];
+        if (!isset($prefix[$role])) {
+            return false;
+        }
+
+        $connection = $this->db->getConnection();
+        $ownsTransaction = !$connection->inTransaction();
+        try {
+            if ($ownsTransaction) {
+                $this->db->beginTransaction();
+            }
+            $this->db->query("SELECT last_value FROM account_sequences WHERE role = :role FOR UPDATE");
+            $this->db->bind('role', $role);
+            $sequence = $this->db->single();
+            if (!$sequence) {
+                throw new RuntimeException('Account ID sequence is missing for role ' . $role);
+            }
+            $nextValue = (int)$sequence['last_value'] + 1;
+            $this->db->query('UPDATE account_sequences SET last_value = :last_value WHERE role = :role');
+            $this->db->bind('last_value', $nextValue);
+            $this->db->bind('role', $role);
+            if (!$this->db->execute() || $this->db->rowCount() !== 1) {
+                throw new RuntimeException('Account ID sequence could not be advanced.');
+            }
+            $data['account_code'] = $prefix[$role] . str_pad((string)$nextValue, $role === 'admin' ? 2 : 5, '0', STR_PAD_LEFT);
+            $userId = $this->db->insert($this->table, $data);
+            if (!$userId) {
+                throw new RuntimeException('User row could not be created.');
+            }
+            if ($ownsTransaction) {
+                $this->db->commit();
+            }
+            return $userId;
+        } catch (Throwable $e) {
+            if ($ownsTransaction && $connection->inTransaction()) {
+                $this->db->rollBack();
+            }
+            error_log('BHMSS account creation failed: ' . $e->getMessage());
+            return false;
+        }
     }
     
     /**
@@ -32,8 +79,11 @@ class User {
      * Get user by email
      */
     public function getByEmail($email) {
-        $result = $this->db->select($this->table, ['email' => $email]);
-        return !empty($result) ? $result[0] : null;
+        $this->db->query("SELECT * FROM {$this->table} WHERE email = :email OR account_code = :account_code LIMIT 1");
+        $this->db->bind('email', $email);
+        $this->db->bind('account_code', $email);
+        $result = $this->db->single();
+        return $result ?: null;
     }
     
     /**

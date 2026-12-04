@@ -102,7 +102,8 @@ class Payment {
      * Get all payments
      */
     public function getAll($filters = [], $limit = '', $offset = '') {
-        $sql = "SELECT p.*, s.first_name as student_first_name, s.last_name as student_last_name,
+        $sql = "SELECT p.*, p.student_id AS student_profile_id,
+            s.first_name as student_first_name, s.last_name as student_last_name,
             s.student_id, CONCAT(o.first_name, ' ', o.last_name) AS owner_name,
             CASE WHEN p.target_role = 'owner' THEN CONCAT(o.first_name, ' ', o.last_name)
                  ELSE CONCAT(s.first_name, ' ', s.last_name) END AS recipient_name,
@@ -136,6 +137,9 @@ class Payment {
         if (!empty($filters['approval_status'])) {
             $sql .= " AND p.approval_status = :approval_status";
         }
+        if (!empty($filters['target_role'])) {
+            $sql .= " AND p.target_role = :target_role";
+        }
         
         $sql .= " ORDER BY (p.approval_status = 'pending') DESC, p.created_at DESC";
         
@@ -168,6 +172,9 @@ class Payment {
         }
         if (!empty($filters['approval_status'])) {
             $this->db->bind('approval_status', $filters['approval_status']);
+        }
+        if (!empty($filters['target_role'])) {
+            $this->db->bind('target_role', $filters['target_role']);
         }
         
         if (!empty($limit)) {
@@ -211,79 +218,12 @@ class Payment {
         return $result['count'] ?? 0;
     }
     
-    /**
-     * Record payment
-     */
-    public function recordPayment($id, $amount, $method, $reference = '', $notes = '') {
-        $amountCents = (int)round((float)$amount * 100);
-        if ($amountCents <= 0 || !in_array($method, ['Cash', 'GCash', 'Bank Transfer', 'Other'], true)) {
-            return false;
-        }
-
-        try {
-            $this->db->beginTransaction();
-            $this->db->query("SELECT amount, amount_paid, penalty_amount, status, approval_status FROM {$this->table} WHERE id = :id FOR UPDATE");
-            $this->db->bind('id', $id);
-            $payment = $this->db->single();
-            if (!$payment || $payment['status'] === 'paid' || $payment['approval_status'] !== 'approved') {
-                $this->db->rollBack();
-                return false;
-            }
-
-            $dueCents = (int)round(((float)$payment['amount'] + (float)($payment['penalty_amount'] ?? 0)) * 100);
-            $paidCents = (int)round((float)($payment['amount_paid'] ?? 0) * 100);
-            $newPaidCents = $paidCents + $amountCents;
-            if ($amountCents > $dueCents - $paidCents) {
-                $this->db->rollBack();
-                return false;
-            }
-
-            $isPaid = $newPaidCents >= $dueCents;
-            $updated = $this->db->update($this->table, [
-                'amount_paid' => number_format($newPaidCents / 100, 2, '.', ''),
-                'paid_date' => $isPaid ? date('Y-m-d') : null,
-                'status' => $isPaid ? 'paid' : 'partial',
-                'payment_method' => $method,
-                'reference_number' => $reference,
-                'notes' => $notes
-            ], ['id' => $id]);
-
-            if (!$updated) {
-                $this->db->rollBack();
-                return false;
-            }
-
-            $this->db->commit();
-            return true;
-        } catch (Throwable $e) {
-            if ($this->db->getConnection()->inTransaction()) {
-                $this->db->rollBack();
-            }
-            error_log('BHMSS payment recording failed: ' . $e->getMessage());
-            return false;
-        }
-    }
-
     /** Create a payment/charge request that is hidden from students until approved. */
     public function createOwnerSubmission($data) {
         $data['target_role'] = 'student';
         $data['amount_paid'] = 0;
         $data['status'] = 'unpaid';
         $data['approval_status'] = 'pending';
-        return $this->db->insert($this->table, $data);
-    }
-
-    /** Create an immediately payable charge issued directly by an administrator. */
-    public function createAdminCharge($data) {
-        if (!in_array($data['target_role'] ?? '', ['student', 'owner'], true)) {
-            return false;
-        }
-        $data['amount_paid'] = 0;
-        $data['penalty_amount'] = 0;
-        $data['status'] = 'unpaid';
-        $data['approval_status'] = 'approved';
-        $data['reviewed_by'] = null;
-        $data['reviewed_at'] = null;
         return $this->db->insert($this->table, $data);
     }
 
@@ -301,6 +241,165 @@ class Payment {
         $this->db->bind('review_notes', $notes);
         $this->db->bind('id', $id);
         return $this->db->execute() && $this->db->rowCount() === 1;
+    }
+
+    /** Submit proof for an approved student charge; only its owner can review it. */
+    public function submitStudentProof($id, $studentId, $amount, $method, $otherMethod, $reference, $proofImage) {
+        $allowedMethods = ['Cash', 'GCash', 'Bank Transfer', 'Other'];
+        $otherMethod = trim((string)$otherMethod);
+        $reference = trim((string)$reference);
+        $proofAmountCents = (int)round((float)$amount * 100);
+        if (!in_array($method, $allowedMethods, true)
+            || ($method === 'Other' && ($otherMethod === '' || strlen($otherMethod) > 100))
+            || strlen($reference) > 100
+            || $proofAmountCents < 1
+            || !preg_match('/\A[a-f0-9]{32}\.(pdf|jpg|png|webp)\z/', (string)$proofImage)) {
+            return false;
+        }
+
+        try {
+            $this->db->beginTransaction();
+            $this->db->query("SELECT p.id, p.amount, p.amount_paid, p.penalty_amount
+                              FROM {$this->table} p
+                              JOIN students s ON s.id = p.student_id
+                              JOIN users u ON u.id = s.user_id
+                              WHERE p.id = :id AND p.target_role = 'student'
+                                AND p.student_id = :student_id
+                                AND u.status = 'active' AND u.role = 'student'
+                                AND p.approval_status = 'approved'
+                                AND p.status IN ('unpaid', 'partial', 'overdue')
+                                AND (p.proof_status IN ('none', 'rejected')
+                                     OR (p.proof_status = 'approved' AND p.status IN ('partial', 'overdue')))
+                              FOR UPDATE");
+            $this->db->bind('id', (int)$id, PDO::PARAM_INT);
+            $this->db->bind('student_id', (int)$studentId, PDO::PARAM_INT);
+            $payment = $this->db->single();
+            if (!$payment) {
+                $this->db->rollBack();
+                return false;
+            }
+            $totalDueCents = (int)round(((float)$payment['amount'] + (float)$payment['penalty_amount']) * 100);
+            $amountPaidCents = (int)round((float)$payment['amount_paid'] * 100);
+            if ($proofAmountCents > $totalDueCents - $amountPaidCents) {
+                $this->db->rollBack();
+                return false;
+            }
+
+            $this->db->query("UPDATE {$this->table}
+                              SET proof_amount = :proof_amount,
+                                  payment_method = :method,
+                                  payment_method_other = :other_method,
+                                  reference_number = :reference,
+                                  proof_image = :proof_image,
+                                  proof_status = 'submitted',
+                                  proof_reviewed_by = NULL,
+                                  proof_reviewed_at = NULL,
+                                  proof_review_notes = NULL
+                              WHERE id = :id AND target_role = 'student'
+                                AND student_id = :student_id
+                                AND approval_status = 'approved'
+                                AND status IN ('unpaid', 'partial', 'overdue')
+                                AND (proof_status IN ('none', 'rejected')
+                                     OR (proof_status = 'approved' AND status IN ('partial', 'overdue')))");
+            $this->db->bind('proof_amount', number_format($proofAmountCents / 100, 2, '.', ''));
+            $this->db->bind('method', $method);
+            $this->db->bind('other_method', $method === 'Other' ? $otherMethod : null);
+            $this->db->bind('reference', $reference);
+            $this->db->bind('proof_image', $proofImage);
+            $this->db->bind('id', (int)$id, PDO::PARAM_INT);
+            $this->db->bind('student_id', (int)$studentId, PDO::PARAM_INT);
+            if (!$this->db->execute() || $this->db->rowCount() !== 1) {
+                $this->db->rollBack();
+                return false;
+            }
+            return $this->db->commit();
+        } catch (Throwable $e) {
+            if ($this->db->getConnection()->inTransaction()) {
+                $this->db->rollBack();
+            }
+            error_log('BHMSS student payment proof submission failed: ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /** Confirm or reject submitted proof for a charge belonging to this owner. */
+    public function reviewStudentProof($id, $decision, $ownerUserId, $notes = '') {
+        if (!in_array($decision, ['approved', 'rejected'], true)
+            || !is_string($notes) || strlen($notes) > 2000) {
+            return false;
+        }
+        $notes = trim($notes);
+        if ($decision === 'rejected' && $notes === '') {
+            return false;
+        }
+
+        try {
+            $this->db->beginTransaction();
+            $this->db->query("SELECT p.id, p.amount, p.amount_paid, p.penalty_amount,
+                                     p.proof_amount, p.due_date
+                              FROM {$this->table} p
+                              JOIN boarding_houses bh ON bh.id = p.boarding_house_id
+                              JOIN owners o ON o.id = bh.owner_id
+                              JOIN users u ON u.id = o.user_id
+                              WHERE p.id = :id AND p.target_role = 'student'
+                                AND u.id = :owner_user_id
+                                AND u.role = 'owner' AND u.status = 'active'
+                                AND p.approval_status = 'approved'
+                                AND p.status IN ('unpaid', 'partial', 'overdue')
+                                AND p.proof_status = 'submitted'
+                              FOR UPDATE");
+            $this->db->bind('id', (int)$id, PDO::PARAM_INT);
+            $this->db->bind('owner_user_id', (int)$ownerUserId, PDO::PARAM_INT);
+            $payment = $this->db->single();
+            if (!$payment) {
+                $this->db->rollBack();
+                return false;
+            }
+
+            if ($decision === 'approved') {
+                $this->db->query("UPDATE {$this->table}
+                                  SET status = CASE
+                                          WHEN amount_paid + proof_amount >= amount + penalty_amount THEN 'paid'
+                                          WHEN due_date < CURDATE() THEN 'overdue'
+                                          ELSE 'partial' END,
+                                      paid_date = CASE
+                                          WHEN amount_paid + proof_amount >= amount + penalty_amount THEN CURDATE()
+                                          ELSE NULL END,
+                                      amount_paid = amount_paid + proof_amount,
+                                      proof_status = 'approved',
+                                      proof_reviewed_by = :owner_user_id,
+                                      proof_reviewed_at = NOW(),
+                                      proof_review_notes = :notes
+                                  WHERE id = :id AND target_role = 'student'
+                                    AND approval_status = 'approved'
+                                    AND status IN ('unpaid', 'partial', 'overdue')
+                                    AND proof_status = 'submitted'");
+            } else {
+                $this->db->query("UPDATE {$this->table}
+                                  SET proof_status = 'rejected',
+                                      proof_reviewed_by = :owner_user_id,
+                                      proof_reviewed_at = NOW(),
+                                      proof_review_notes = :notes
+                                  WHERE id = :id AND target_role = 'student'
+                                    AND approval_status = 'approved'
+                                    AND status IN ('unpaid', 'partial', 'overdue')
+                                    AND proof_status = 'submitted'");
+            }
+            $this->db->bind('owner_user_id', (int)$ownerUserId, PDO::PARAM_INT);
+            $this->db->bind('notes', $notes);
+            $this->db->bind('id', (int)$id, PDO::PARAM_INT);
+            if (!$this->db->execute() || $this->db->rowCount() !== 1) {
+                $this->db->rollBack();
+                return false;
+            }
+            return $this->db->commit();
+        } catch (Throwable $e) {
+            if ($this->db->getConnection()->inTransaction()) {
+                $this->db->rollBack();
+            }
+            error_log('BHMSS owner payment proof review failed: ' . $e->getMessage());
+            return false;
+        }
     }
 
     /** Apply one administrator-approved flat penalty to an unsettled payment. */

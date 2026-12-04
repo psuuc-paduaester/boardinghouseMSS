@@ -76,10 +76,16 @@
         }
         
         .sidebar {
+            height: 100vh;
             min-height: 100vh;
+            position: sticky;
+            top: 0;
+            overflow-y: auto;
+            overscroll-behavior: contain;
             background: linear-gradient(180deg, var(--primary) 0%, var(--primary-dark) 100%);
             box-shadow: 2px 0 10px rgba(0,0,0,0.1);
         }
+        .page-content { min-height: calc(100vh - 150px); }
         
         .sidebar .nav-link {
             color: rgba(255,255,255,0.8);
@@ -312,6 +318,11 @@
                         </a>
                     </li>
                     <li class="nav-item">
+                        <a class="nav-link" href="<?php echo BASE_URL; ?>/owner/reports">
+                            <i class="bi bi-bar-chart"></i> Reports
+                        </a>
+                    </li>
+                    <li class="nav-item">
                         <a class="nav-link" href="<?php echo BASE_URL; ?>/owner/feedback">
                             <i class="bi bi-chat-dots"></i> Feedback
                         </a>
@@ -385,7 +396,6 @@
                             </time>
                         </div>
                     </div>
-                    
                     <div class="d-flex align-items-center gap-3">
                         <!-- Notifications -->
                         <div class="dropdown" id="notificationCenter">

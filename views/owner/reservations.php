@@ -125,12 +125,13 @@
                                     </div>
                                 </div>
                             </div>
-                            <?php elseif ($res['status'] === 'approved'): ?>
-                            <button class="btn btn-sm btn-warning" data-bs-toggle="modal" data-bs-target="#cancelModal<?php echo intval($res['id']); ?>" title="Cancel">
-                                <i class="bi bi-x-circle"></i>
+                            <?php else: ?>
+                            <span class="text-muted">-</span>
+                            <?php endif; ?>
+                            <?php if (in_array($res['status'], ['pending', 'approved'], true) && in_array($res['termination_status'] ?? 'none', ['none', 'rejected'], true)): ?>
+                            <button class="btn btn-sm btn-warning" data-bs-toggle="modal" data-bs-target="#cancelModal<?php echo intval($res['id']); ?>" title="Request termination">
+                                <i class="bi bi-x-circle"></i> Termination request
                             </button>
-                            
-                            <!-- Cancel Modal -->
                             <div class="modal fade" id="cancelModal<?php echo intval($res['id']); ?>" tabindex="-1">
                                 <div class="modal-dialog">
                                     <div class="modal-content">
@@ -144,18 +145,20 @@
                                                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                                             </div>
                                             <div class="modal-body">
-                                                <p>Are you sure you want to cancel this reservation?</p>
+                                                <p>Submit a termination request for administrator approval?</p>
+                                                <label class="form-label" for="terminationReason<?php echo intval($res['id']); ?>">Reason</label>
+                                                <textarea class="form-control" id="terminationReason<?php echo intval($res['id']); ?>" name="notes" rows="3" maxlength="1000" required></textarea>
                                             </div>
                                             <div class="modal-footer">
                                                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">No</button>
-                                                <button type="submit" class="btn btn-warning">Yes, Cancel</button>
+                                                <button type="submit" class="btn btn-warning">Submit request</button>
                                             </div>
                                         </form>
                                     </div>
                                 </div>
                             </div>
-                            <?php else: ?>
-                            <span class="text-muted">-</span>
+                            <?php elseif (($res['termination_status'] ?? '') === 'pending'): ?>
+                            <span class="badge bg-warning text-dark">Termination awaiting admin</span>
                             <?php endif; ?>
                         </td>
                     </tr>

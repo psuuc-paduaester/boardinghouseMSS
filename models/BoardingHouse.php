@@ -62,6 +62,16 @@ class BoardingHouse {
             $bh = $result[0];
             $bh['amenities'] = json_decode($bh['amenities'] ?? '[]', true);
             $bh['images'] = json_decode($bh['images'] ?? '[]', true);
+            foreach (['gcash_qr_image', 'bank_qr_image'] as $field) {
+                if (!isOwnerPaymentQrImage($ownerId, $bh[$field] ?? '')) {
+                    $bh[$field] = null;
+                }
+            }
+            foreach (getLegacyOwnerPaymentQrImages($ownerId) as $field => $imagePath) {
+                if (empty($bh[$field])) {
+                    $bh[$field] = $imagePath;
+                }
+            }
             return $bh;
         }
         return null;
@@ -105,7 +115,9 @@ class BoardingHouse {
         $sql = "SELECT bh.*, o.first_name as owner_first_name, o.last_name as owner_last_name,
                 o.phone as owner_phone, u.email as owner_email,
                 (SELECT COUNT(*) FROM {$this->roomTable} WHERE boarding_house_id = bh.id) as room_count,
-                (SELECT SUM(current_occupancy) FROM {$this->roomTable} WHERE boarding_house_id = bh.id) as total_occupancy,
+                (SELECT COUNT(*) FROM reservations res
+                 JOIN {$this->roomTable} rm ON rm.id = res.room_id
+                 WHERE rm.boarding_house_id = bh.id AND res.status = 'approved') as total_occupancy,
                 (SELECT SUM(capacity) FROM {$this->roomTable} WHERE boarding_house_id = bh.id) as total_capacity
                 FROM {$this->table} bh
                 JOIN {$this->ownerTable} o ON bh.owner_id = o.id
@@ -238,7 +250,9 @@ class BoardingHouse {
     public function search($searchTerm, $filters = [], $limit = '', $offset = '') {
         $sql = "SELECT bh.*, o.first_name as owner_first_name, o.last_name as owner_last_name,
                 (SELECT COUNT(*) FROM {$this->roomTable} WHERE boarding_house_id = bh.id) as room_count,
-                (SELECT SUM(current_occupancy) FROM {$this->roomTable} WHERE boarding_house_id = bh.id) as total_occupancy,
+                (SELECT COUNT(*) FROM reservations res
+                 JOIN {$this->roomTable} rm ON rm.id = res.room_id
+                 WHERE rm.boarding_house_id = bh.id AND res.status = 'approved') as total_occupancy,
                 (SELECT SUM(capacity) FROM {$this->roomTable} WHERE boarding_house_id = bh.id) as total_capacity
                 FROM {$this->table} bh
                 JOIN {$this->ownerTable} o ON bh.owner_id = o.id
@@ -391,10 +405,15 @@ class BoardingHouse {
         $stats = $this->getStats();
         
         // Get room statistics
-        $result = $this->db->single("SELECT 
-            COUNT(*) as total_rooms,
-            SUM(capacity) as total_capacity,
-            SUM(current_occupancy) as total_occupancy
+        $result = $this->db->single("SELECT
+            COUNT(*) AS total_rooms,
+            COALESCE(SUM(r.capacity), 0) AS total_capacity,
+            (SELECT COUNT(*)
+             FROM reservations res
+             JOIN rooms occupied_room ON occupied_room.id = res.room_id
+             JOIN {$this->table} approved_house ON approved_house.id = occupied_room.boarding_house_id
+             WHERE approved_house.accreditation_status = 'approved'
+               AND res.status = 'approved') AS total_occupancy
             FROM rooms r
             JOIN {$this->table} bh ON r.boarding_house_id = bh.id
             WHERE bh.accreditation_status = 'approved'");

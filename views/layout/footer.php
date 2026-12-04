@@ -66,6 +66,19 @@
         function confirmDelete(message) {
             return confirm(message || 'Are you sure you want to delete this item? This action cannot be undone.');
         }
+
+        $('form').on('submit', function(event) {
+            if (this.hasAttribute('onsubmit')) return;
+            var formAction = this.querySelector('[name="form_action"]');
+            var legacyAction = this.querySelector('[name="action"]');
+            var operation = legacyAction && formAction && formAction.value === 'handle_reservation'
+                ? legacyAction.value
+                : (formAction ? formAction.value : (legacyAction ? legacyAction.value : ''));
+            if (!/^(save_|update_|delete_|create_|approve|reject|cancel|terminate|activate_|deactivate_|verify$|toggle_|record_|submit_|review_|admin_create_|admin_record_|manage_payment_)/.test(operation)) return;
+            var submitter = event.originalEvent ? event.originalEvent.submitter : null;
+            if (submitter && submitter.hasAttribute('onclick')) return;
+            if (!window.confirm('Are you sure you want to ' + operation.replace(/_/g, ' ') + '?')) event.preventDefault();
+        });
         
         // Form submission prevention for double-click
         $('form').on('submit', function(event) {

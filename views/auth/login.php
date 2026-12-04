@@ -55,10 +55,10 @@
                                 <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
                                 
                                 <div class="mb-3">
-                                    <label class="form-label">Email Address</label>
+                                    <label class="form-label">Email Address or Account ID</label>
                                     <div class="input-group">
                                         <span class="input-group-text"><i class="bi bi-envelope"></i></span>
-                                        <input type="email" class="form-control" name="email" required placeholder="Enter your email">
+                                        <input type="text" class="form-control" name="email" required placeholder="Email or account ID">
                                     </div>
                                 </div>
                                 
@@ -66,8 +66,13 @@
                                     <label class="form-label">Password</label>
                                     <div class="input-group">
                                         <span class="input-group-text"><i class="bi bi-lock"></i></span>
-                                        <input type="password" class="form-control" name="password" required placeholder="Enter your password">
+                                        <input type="password" class="form-control" id="loginPassword" name="password" required placeholder="Enter your password">
+                                        <button class="btn btn-outline-secondary toggle-password" type="button" data-target="loginPassword" aria-label="Show password"><i class="bi bi-eye"></i></button>
                                     </div>
+                                </div>
+
+                                <div class="text-end mb-3">
+                                    <a href="<?php echo BASE_URL; ?>/index.php?page=auth/forgot-password">Forgot password?</a>
                                 </div>
                                 
                                 <div class="mb-3 form-check">
@@ -81,6 +86,7 @@
                             <div class="text-center mt-3">
                                 <p class="mb-0">Don't have an account? <a href="<?php echo BASE_URL; ?>/index.php?page=auth/register">Register as Student</a></p>
                                 <p class="mb-0 mt-2">Are you a boarding house owner? <a href="<?php echo BASE_URL; ?>/index.php?page=auth/register-owner">Register Here</a></p>
+                                <p class="mb-0 mt-3"><a href="<?php echo BASE_URL; ?>/index.php?page=home"><i class="bi bi-arrow-left"></i> Back to home</a></p>
                             </div>
                         </div>
                     </div>
@@ -95,7 +101,24 @@
         setTimeout(function() { 
             $('.alert').fadeOut('slow'); 
         }, 5000);
+        $('.toggle-password').on('click', function() {
+            var input = document.getElementById($(this).data('target'));
+            var visible = input.type === 'password';
+            input.type = visible ? 'text' : 'password';
+            $(this).attr('aria-label', visible ? 'Hide password' : 'Show password').find('i')
+                .toggleClass('bi-eye', !visible).toggleClass('bi-eye-slash', visible);
+        });
     });
     </script>
+    <?php if (!empty($_SESSION['show_password_reset_prompt'])): unset($_SESSION['show_password_reset_prompt']); ?>
+    <div class="modal fade" id="passwordResetPrompt" tabindex="-1" aria-labelledby="passwordResetPromptTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title" id="passwordResetPromptTitle">Reset your password?</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+            <div class="modal-body">There have been three failed sign-in attempts for this active account. Reset your password using your verified email address.</div>
+            <div class="modal-footer"><a class="btn btn-primary" href="<?php echo BASE_URL; ?>/index.php?page=auth/forgot-password">Reset password</a><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Not now</button></div>
+        </div></div>
+    </div>
+    <script>new bootstrap.Modal(document.getElementById('passwordResetPrompt')).show();</script>
+    <?php endif; ?>
 </body>
 </html>

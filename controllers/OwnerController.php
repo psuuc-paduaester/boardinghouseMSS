@@ -41,6 +41,8 @@ class OwnerController {
             'boarding_house' => $boardingHouse,
             'pending_reservations' => 0,
             'active_tenants' => 0,
+            'total_capacity' => 0,
+            'occupancy_rate' => 0,
             'monthly_revenue' => 0,
             'unread_messages' => 0
         ];
@@ -48,7 +50,14 @@ class OwnerController {
         if ($boardingHouse) {
             $reservations = $this->reservationModel->getByBoardingHouseId($boardingHouse['id']);
             $stats['pending_reservations'] = count(array_filter($reservations, fn($r) => $r['status'] === 'pending'));
-            $stats['active_tenants'] = count(array_filter($reservations, fn($r) => $r['status'] === 'approved'));
+            $rooms = $this->roomModel->getByBoardingHouseId($boardingHouse['id']);
+            foreach ($rooms as $room) {
+                $stats['active_tenants'] += (int)$room['current_occupancy'];
+                $stats['total_capacity'] += (int)$room['capacity'];
+            }
+            $stats['occupancy_rate'] = $stats['total_capacity'] > 0
+                ? round(($stats['active_tenants'] / $stats['total_capacity']) * 100)
+                : 0;
             
             $payments = $this->paymentModel->getByBoardingHouseId($boardingHouse['id']);
             $stats['monthly_revenue'] = array_sum(array_map(fn($p) => $p['amount_paid'] ?? 0, $payments));
@@ -201,19 +210,37 @@ class OwnerController {
         }
         
         $roomId = intval($_POST['room_id'] ?? 0);
+        $capacity = filter_var($_POST['capacity'] ?? null, FILTER_VALIDATE_INT);
+        if ($capacity === false || $capacity < 1 || $capacity > 100) {
+            showMessage('Enter a room capacity between 1 and 100.', 'danger');
+            redirect(BASE_URL . '/owner/rooms');
+        }
         
         $data = [
             'boarding_house_id' => $boardingHouse['id'],
             'room_number' => sanitize($_POST['room_number']),
             'room_type' => sanitize($_POST['room_type']),
             'floor' => intval($_POST['floor'] ?? 1),
-            'capacity' => intval($_POST['capacity']),
+            'capacity' => $capacity,
             'price' => floatval($_POST['price']),
             'description' => sanitize($_POST['description'] ?? ''),
             'amenities' => $_POST['amenities'] ?? []
         ];
         
         if ($roomId > 0) {
+            $existingRoom = $this->roomModel->getById($roomId);
+            if (!$existingRoom || (int)$existingRoom['boarding_house_id'] !== (int)$boardingHouse['id']) {
+                showMessage('Room not found.', 'danger');
+                redirect(BASE_URL . '/owner/rooms');
+            }
+            if ($capacity < (int)$existingRoom['current_occupancy']) {
+                showMessage('Capacity cannot be lower than current occupancy.', 'danger');
+                redirect(BASE_URL . '/owner/rooms');
+            }
+            $wasFull = (int)$existingRoom['current_occupancy'] >= (int)$existingRoom['capacity'];
+            $wasManuallyUnavailable = !(int)$existingRoom['is_available'] && !$wasFull;
+            $data['is_available'] = !$wasManuallyUnavailable
+                && (int)$existingRoom['current_occupancy'] < $capacity ? 1 : 0;
             $this->roomModel->update($roomId, $data);
             showMessage('Room updated successfully!', 'success');
         } else {
@@ -384,55 +411,6 @@ class OwnerController {
         ];
         
         views('owner/payments', $data);
-    }
-    
-    /**
-     * Record payment
-     */
-    public function recordPayment() {
-        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect(BASE_URL . '/owner/payments');
-        }
-        
-        if (!validateCSRFToken($_POST['csrf_token'] ?? '')) {
-            showMessage('Invalid request.', 'danger');
-            redirect(BASE_URL . '/owner/payments');
-        }
-        
-        $userId = $_SESSION['user_id'];
-        $paymentId = filter_var($_POST['payment_id'] ?? null, FILTER_VALIDATE_INT);
-        $amount = filter_var($_POST['amount'] ?? null, FILTER_VALIDATE_FLOAT);
-        $method = sanitize($_POST['payment_method']);
-        $reference = sanitize($_POST['reference_number'] ?? '');
-        $notes = sanitize($_POST['notes'] ?? '');
-
-        $owner = $this->ownerModel->getByUserId($userId);
-        $boardingHouse = $owner ? $this->boardingHouseModel->getByOwnerId($owner['id']) : null;
-        $payment = $paymentId ? $this->paymentModel->getById($paymentId) : null;
-        if ($amount === false || $amount <= 0 || !$boardingHouse || !$payment
-            || (int)$payment['boarding_house_id'] !== (int)$boardingHouse['id']
-            || $payment['approval_status'] !== 'approved'
-            || $amount > max(0, $this->paymentModel->getTotalDue($payment) - (float)($payment['amount_paid'] ?? 0))) {
-            showMessage('Payment not found or amount exceeds the remaining approved balance.', 'danger');
-            redirect(BASE_URL . '/owner/payments');
-        }
-        
-        if ($this->paymentModel->recordPayment($paymentId, $amount, $method, $reference, $notes)) {
-            $payment = $this->paymentModel->getById($paymentId);
-            $student = (new Student())->getById($payment['student_id']);
-            $user = (new User())->getById($student['user_id']);
-            
-            if ($user) {
-                $this->notificationModel->send($user['id'], 'Payment Recorded', 'Your payment has been recorded.', 'success');
-            }
-            
-            showMessage('Payment recorded successfully!', 'success');
-            logActivity($userId, 'record_payment', 'Payment ' . $paymentId . ' recorded');
-        } else {
-            showMessage('Failed to record payment.', 'danger');
-        }
-        
-        redirect(BASE_URL . '/owner/payments');
     }
     
     /**

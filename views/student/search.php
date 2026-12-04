@@ -51,7 +51,7 @@
         <div class="card h-100">
             <div class="position-relative">
                 <?php if (!empty($bh['images'][0])): ?>
-                <img src="<?php echo UPLOADS_URL . '/images/' . rawurlencode(basename((string)$bh['images'][0])); ?>" class="card-img-top" alt="<?php echo escape($bh['name']); ?>" style="height: 200px; object-fit: cover;">
+                <img src="<?php echo escape(imageStorageUrl((string)$bh['images'][0])); ?>" class="card-img-top" alt="<?php echo escape($bh['name']); ?>" style="height: 200px; object-fit: cover;">
                 <?php else: ?>
                 <div class="card-img-top bg-light text-muted d-flex flex-column align-items-center justify-content-center" role="img" aria-label="No property photo" style="height: 200px;"><i class="bi bi-house display-4"></i><span>No photo available</span></div>
                 <?php endif; ?>

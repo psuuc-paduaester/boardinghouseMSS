@@ -35,7 +35,7 @@
                 <div class="rating">
                     <?php for ($i = 5; $i >= 1; $i--): ?>
                     <input type="radio" name="rating" value="<?php echo $i; ?>" id="rating<?php echo $i; ?>" <?php echo $i === 5 ? 'checked' : ''; ?>>
-                    <label for="rating<?php echo $i; ?>"><i class="bi bi-star-fill text-warning"></i></label>
+                    <label for="rating<?php echo $i; ?>" aria-label="<?php echo $i; ?> star<?php echo $i === 1 ? '' : 's'; ?>"><i class="bi bi-star-fill"></i></label>
                     <?php endfor; ?>
                 </div>
             </div>
@@ -119,17 +119,25 @@
     gap: 5px;
 }
 .rating input {
-    display: none;
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
 }
 .rating label {
     cursor: pointer;
     font-size: 1.5rem;
+    color: #adb5bd;
 }
+.rating input:checked + label,
 .rating input:checked ~ label {
-    color: #ffc107;
+    color: #f0ad00;
 }
 .rating label:hover,
 .rating label:hover ~ label {
-    color: #ffc107;
+    color: #f0ad00;
+}
+.rating input:focus-visible + label {
+    outline: 2px solid currentColor;
+    outline-offset: 3px;
 }
 </style>

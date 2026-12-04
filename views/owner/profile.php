@@ -15,12 +15,16 @@
                 $ownerModel = new Owner();
                 $profileOwner = $ownerModel->getByUserId($_SESSION['user_id']);
                 $initial = $profileOwner ? strtoupper(substr($profileOwner['first_name'] ?? 'O', 0, 1)) : 'O';
+                $profileUser = (new User())->getById((int)$_SESSION['user_id']);
                 ?>
-                <div class="user-avatar mx-auto mb-3" style="width: 100px; height: 100px; font-size: 2.5rem;">
+                <?php if (!empty($profileOwner['photo'])): ?>
+                <img class="rounded-circle mx-auto mb-3" src="<?php echo escape(imageStorageUrl((string)$profileOwner['photo'])); ?>" alt="Owner profile photo" style="width:100px;height:100px;object-fit:cover">
+                <?php else: ?><div class="user-avatar mx-auto mb-3" style="width: 100px; height: 100px; font-size: 2.5rem;">
                     <?php echo $initial; ?>
-                </div>
+                </div><?php endif; ?>
                 <h5><?php echo ($profileOwner['first_name'] ?? '') . ' ' . ($profileOwner['last_name'] ?? ''); ?></h5>
                 <p class="text-muted"><?php echo $_SESSION['user_email'] ?? ''; ?></p>
+                <p class="small text-muted">Account ID: <?php echo escape($profileUser['account_code'] ?? ''); ?></p>
                 <span class="badge bg-warning">Owner</span>
             </div>
         </div>
@@ -32,7 +36,7 @@
                 <h5 class="mb-0 font-heading">Edit Profile</h5>
             </div>
             <div class="card-body">
-                <form method="POST" action="<?php echo BASE_URL; ?>/index.php?page=owner/profile">
+                <form method="POST" enctype="multipart/form-data" action="<?php echo BASE_URL; ?>/index.php?page=owner/profile">
                     <input type="hidden" name="form_action" value="update_owner_profile">
                     <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
                     
@@ -64,6 +68,10 @@
                     </div>
                     
                     <div class="mb-3">
+                        <label class="form-label">Profile photo</label>
+                        <input type="file" name="profile_photo" class="form-control" accept="image/jpeg,image/png,image/gif,image/webp">
+                    </div>
+                    <div class="mb-3">
                         <label class="form-label">Gender</label>
                         <select name="gender" class="form-select">
                             <option value="male" <?php echo ($profileOwner['gender'] ?? '') === 'male' ? 'selected' : ''; ?>>Male</option>
@@ -81,12 +89,15 @@
                     <h6>Change Password (Optional)</h6>
                     <div class="mb-3">
                         <label class="form-label">New Password (leave blank to keep current)</label>
-                        <input type="password" name="new_password" class="form-control" minlength="8" autocomplete="new-password">
+                        <div class="input-group">
+                            <input type="password" id="ownerNewPassword" name="new_password" class="form-control" minlength="8" maxlength="72" autocomplete="new-password">
+                            <button type="button" class="btn btn-outline-secondary toggle-password" data-target="ownerNewPassword"><i class="bi bi-eye"></i></button>
+                        </div>
                     </div>
                     
                     <div class="mb-3">
                         <label class="form-label">Confirm New Password</label>
-                        <input type="password" name="confirm_password" class="form-control" minlength="8" autocomplete="new-password">
+                        <input type="password" name="confirm_password" class="form-control" minlength="8" maxlength="72" autocomplete="new-password">
                     </div>
                     
                     <button type="submit" class="btn btn-primary">
@@ -94,6 +105,14 @@
                     </button>
                 </form>
             </div>
+            <script>
+            document.querySelectorAll('.toggle-password').forEach(function(button) {
+                button.addEventListener('click', function() {
+                    var input = document.getElementById(button.dataset.target);
+                    input.type = input.type === 'password' ? 'text' : 'password';
+                });
+            });
+            </script>
         </div>
     </div>
 </div>

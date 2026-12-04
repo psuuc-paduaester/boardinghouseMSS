@@ -57,14 +57,28 @@ class Feedback {
      * Update feedback
      */
     public function update($id, $data) {
-        return $this->db->update($this->table, $data, ['id' => $id]);
+        $feedback = $this->getById($id);
+        if (!$feedback || !$this->db->update($this->table, $data, ['id' => $id])) {
+            return false;
+        }
+        if ($feedback['status'] === 'approved') {
+            return (new BoardingHouse())->updateRating($feedback['boarding_house_id']);
+        }
+        return true;
     }
     
     /**
      * Delete feedback
      */
     public function delete($id) {
-        return $this->db->delete($this->table, ['id' => $id]);
+        $feedback = $this->getById($id);
+        if (!$feedback || !$this->db->delete($this->table, ['id' => $id])) {
+            return false;
+        }
+        if ($feedback['status'] === 'approved') {
+            return (new BoardingHouse())->updateRating($feedback['boarding_house_id']);
+        }
+        return true;
     }
     
     /**
@@ -136,24 +150,25 @@ class Feedback {
      * Approve feedback
      */
     public function approve($id) {
-        $feedback = $this->getById($id);
-        if ($feedback) {
-            $this->db->update($this->table, ['status' => 'approved'], ['id' => $id]);
-            
-            // Update boarding house rating
-            $bh = new BoardingHouse();
-            $bh->updateRating($feedback['boarding_house_id']);
-            
-            return true;
+        $this->db->query("UPDATE {$this->table} SET status = 'approved' WHERE id = :id AND status = 'pending'");
+        $this->db->bind('id', $id);
+        if (!$this->db->execute() || $this->db->rowCount() !== 1) {
+            return false;
         }
-        return false;
+        $feedback = $this->getById($id);
+        return $feedback && (new BoardingHouse())->updateRating($feedback['boarding_house_id']);
     }
     
     /**
      * Hide feedback
      */
     public function hide($id) {
-        return $this->db->update($this->table, ['status' => 'hidden'], ['id' => $id]);
+        $feedback = $this->getById($id);
+        if (!$feedback || $feedback['status'] !== 'approved'
+            || !$this->db->update($this->table, ['status' => 'hidden'], ['id' => $id])) {
+            return false;
+        }
+        return (new BoardingHouse())->updateRating($feedback['boarding_house_id']);
     }
     
     /**

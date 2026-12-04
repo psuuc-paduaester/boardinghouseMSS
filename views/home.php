@@ -433,7 +433,13 @@
                 </ul>
                 <div class="ms-lg-3">
                     <a href="<?php echo BASE_URL; ?>/index.php?page=auth/login" class="btn btn-outline-primary me-2">Login</a>
-                    <a href="<?php echo BASE_URL; ?>/index.php?page=auth/register" class="btn btn-primary">Register</a>
+                    <div class="btn-group">
+                        <button class="btn btn-primary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">Register</button>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                            <li><a class="dropdown-item" href="<?php echo BASE_URL; ?>/index.php?page=auth/register"><i class="bi bi-mortarboard me-2"></i>Student</a></li>
+                            <li><a class="dropdown-item" href="<?php echo BASE_URL; ?>/index.php?page=auth/register-owner"><i class="bi bi-house me-2"></i>Boarding-house owner</a></li>
+                        </ul>
+                    </div>
                 </div>
             </div>
         </div>
@@ -446,8 +452,9 @@
                 <div class="col-lg-6">
                     <h1 class="display-4 fw-bold mb-4">Boarding House Management System</h1>
                     <p class="lead mb-4">A centralized platform connecting students, school administration, and accredited boarding house owners near <?php echo escape($campusLabel); ?>.</p>
-                    <div class="d-flex gap-3">
-                        <a href="<?php echo BASE_URL; ?>/index.php?page=auth/register" class="btn btn-light btn-lg">Get Started</a>
+                    <div class="d-flex flex-wrap gap-3">
+                        <a href="<?php echo BASE_URL; ?>/index.php?page=auth/register" class="btn btn-light btn-lg"><i class="bi bi-mortarboard me-2"></i>Register as Student</a>
+                        <a href="<?php echo BASE_URL; ?>/index.php?page=auth/register-owner" class="btn btn-outline-light btn-lg"><i class="bi bi-house me-2"></i>Register as Owner</a>
                         <a href="#features" class="btn btn-outline-light btn-lg">Learn More</a>
                     </div>
                 </div>

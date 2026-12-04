@@ -42,8 +42,12 @@
                     <i class="bi bi-people"></i>
                 </div>
                 <div>
-                    <h6 class="text-muted mb-1">Active Tenants</h6>
-                    <h3 class="mb-0" data-stat-key="active_tenants"><?php echo $stats['active_tenants']; ?></h3>
+                    <h6 class="text-muted mb-1">Room Occupancy</h6>
+                    <h3 class="mb-0">
+                        <span data-stat-key="active_tenants"><?php echo $stats['active_tenants']; ?></span> /
+                        <span data-stat-key="total_capacity"><?php echo $stats['total_capacity']; ?></span>
+                    </h3>
+                    <small class="text-muted"><span data-stat-key="occupancy_rate"><?php echo $stats['occupancy_rate']; ?></span>% of capacity</small>
                 </div>
             </div>
         </div>

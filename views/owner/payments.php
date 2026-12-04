@@ -17,6 +17,27 @@
 </div>
 <?php else: ?>
 <div class="card mb-4">
+    <div class="card-header bg-white py-3"><h5 class="mb-0">Student payment QR codes</h5></div>
+    <div class="card-body">
+        <form method="POST" enctype="multipart/form-data" action="<?php echo BASE_URL; ?>/index.php?page=owner/payments" class="row g-3">
+            <input type="hidden" name="form_action" value="update_owner_payment_qr">
+            <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
+            <?php foreach (['gcash_qr_image' => 'GCash QR code', 'bank_qr_image' => 'Bank transfer QR code'] as $field => $label): ?>
+            <div class="col-md-6">
+                <label class="form-label" for="<?php echo escape($field); ?>"><?php echo escape($label); ?> (JPEG, PNG, GIF, or WebP; max 5 MB)</label>
+                <?php if (!empty($payment_qr_images[$field])): ?>
+                <div class="mb-2"><img src="<?php echo escape(imageStorageUrl($payment_qr_images[$field])); ?>" alt="<?php echo escape($label); ?>" class="img-thumbnail" style="max-width: 180px; max-height: 180px"></div>
+                <?php endif; ?>
+
+                <input class="form-control" type="file" id="<?php echo escape($field); ?>" name="<?php echo escape($field); ?>" accept="image/jpeg,image/png,image/gif,image/webp">
+            </div>
+            <?php endforeach; ?>
+            <div class="col-12"><button class="btn btn-outline-primary" type="submit">Update QR codes</button><small class="text-muted ms-2">Leave a field empty to keep its current image.</small></div>
+        </form>
+    </div>
+</div>
+
+<div class="card mb-4">
     <div class="card-header bg-white py-3"><h5 class="mb-0">Post a Payment to a Student</h5></div>
     <div class="card-body">
         <?php if (empty($eligible_reservations)): ?>
@@ -86,7 +107,7 @@
                         <th>Month Covered</th>
                         <th>Due Date</th>
                         <th>Paid Date</th>
-                        <th>Method</th>
+                        <th>Student proof</th>
                         <th>Status</th>
                         <th>Admin Review</th>
                         <th>Document</th>
@@ -107,63 +128,30 @@
                         <td><?php echo !empty($payment['month_covered']) ? formatDate($payment['month_covered'], 'F Y') : '-'; ?></td>
                         <td><?php echo !empty($payment['due_date']) ? formatDate($payment['due_date']) : '-'; ?></td>
                         <td><?php echo !empty($payment['paid_date']) ? formatDate($payment['paid_date']) : '-'; ?></td>
-                        <td><?php echo !empty($payment['payment_method']) ? htmlspecialchars($payment['payment_method']) : '-'; ?></td>
+                        <td>
+                            <?php echo getStatusBadge($payment['proof_status'] ?? 'none'); ?>
+                            <?php if (!empty($payment['proof_amount'])): ?><br><small><?php echo formatCurrency($payment['proof_amount']); ?></small><?php endif; ?>
+                            <?php if (!empty($payment['payment_method'])): ?><br><small><?php echo escape($payment['payment_method'] === 'Other' ? ($payment['payment_method_other'] ?? 'Other') : $payment['payment_method']); ?></small><?php endif; ?>
+                            <?php if (!empty($payment['reference_number'])): ?><br><small>Ref: <?php echo escape($payment['reference_number']); ?></small><?php endif; ?>
+                        </td>
                         <td><?php echo getStatusBadge($payment['status']); ?></td>
                         <td><?php echo getStatusBadge($payment['approval_status']); ?><?php if (!empty($payment['review_notes'])): ?><br><small class="text-muted"><?php echo escape($payment['review_notes']); ?></small><?php endif; ?></td>
                         <td><?php if (!empty($payment['receipt_image'])): ?><a class="btn btn-sm btn-outline-secondary" href="<?php echo BASE_URL; ?>/index.php?page=payment-document&amp;id=<?php echo (int)$payment['id']; ?>">View</a><?php else: ?>-<?php endif; ?></td>
                         <td>
-                            <?php if (($payment['target_role'] ?? 'student') === 'student' && $payment['approval_status'] === 'approved' && !in_array($payment['status'], ['paid', 'cancelled'], true)): ?>
-                            <button class="btn btn-sm btn-success" data-bs-toggle="modal" data-bs-target="#recordPaymentModal<?php echo intval($payment['id']); ?>">
-                                <i class="bi bi-check-circle"></i> Record
-                            </button>
-                            
-                            <!-- Record Payment Modal -->
-                            <div class="modal fade" id="recordPaymentModal<?php echo intval($payment['id']); ?>" tabindex="-1">
-                                <div class="modal-dialog">
-                                    <div class="modal-content">
-                                        <form method="POST" action="<?php echo BASE_URL; ?>/index.php?page=owner/payments">
-                                            <input type="hidden" name="form_action" value="record_payment">
-                                            <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
-                                            <input type="hidden" name="payment_id" value="<?php echo intval($payment['id']); ?>">
-                                            <div class="modal-header">
-                                                <h5 class="modal-title">Record Payment</h5>
-                                                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                                            </div>
-                                            <div class="modal-body">
-                                                <?php $remainingAmount = max(0, (float)$payment['amount'] + (float)($payment['penalty_amount'] ?? 0) - (float)($payment['amount_paid'] ?? 0)); ?>
-                                                <p><strong>Remaining Balance:</strong> <?php echo formatCurrency($remainingAmount); ?></p>
-                                                <div class="mb-3">
-                                                    <label class="form-label">Amount Received</label>
-                                                    <input type="number" class="form-control" name="amount" min="0.01" max="<?php echo number_format($remainingAmount, 2, '.', ''); ?>" value="<?php echo number_format($remainingAmount, 2, '.', ''); ?>" step="0.01" required>
-                                                </div>
-                                                <div class="mb-3">
-                                                    <label class="form-label">Payment Method</label>
-                                                    <select class="form-select" name="payment_method" required>
-                                                        <option value="Cash">Cash</option>
-                                                        <option value="GCash">GCash</option>
-                                                        <option value="Bank Transfer">Bank Transfer</option>
-                                                        <option value="Other">Other</option>
-                                                    </select>
-                                                </div>
-                                                <div class="mb-3">
-                                                    <label class="form-label">Reference Number</label>
-                                                    <input type="text" class="form-control" name="reference_number" placeholder="Transaction reference">
-                                                </div>
-                                                <div class="mb-3">
-                                                    <label class="form-label">Notes</label>
-                                                    <textarea class="form-control" name="notes" rows="2" placeholder="Any additional notes"></textarea>
-                                                </div>
-                                            </div>
-                                            <div class="modal-footer">
-                                                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                                                <button type="submit" class="btn btn-success">Record Payment</button>
-                                            </div>
-                                        </form>
-                                    </div>
-                                </div>
-                            </div>
+                            <?php if (($payment['target_role'] ?? 'student') === 'student' && ($payment['proof_status'] ?? '') === 'submitted'): ?>
+                            <?php if (!empty($payment['proof_image'])): ?><a class="btn btn-sm btn-outline-primary mb-2" href="<?php echo BASE_URL; ?>/index.php?page=payment-proof&amp;id=<?php echo (int)$payment['id']; ?>">View proof</a><?php endif; ?>
+                            <form method="POST" action="<?php echo BASE_URL; ?>/index.php?page=owner/payments" class="d-grid gap-2">
+                                <input type="hidden" name="form_action" value="review_student_payment_proof">
+                                <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
+                                <input type="hidden" name="payment_id" value="<?php echo (int)$payment['id']; ?>">
+                                <textarea class="form-control form-control-sm" name="review_notes" rows="2" maxlength="2000" placeholder="Note to student (required if rejecting)"></textarea>
+                                <button class="btn btn-sm btn-success" type="submit" name="decision" value="approved">Confirm payment</button>
+                                <button class="btn btn-sm btn-outline-danger" type="submit" name="decision" value="rejected" onclick="return confirm('Reject this payment proof?')">Reject proof</button>
+                            </form>
                             <?php elseif (($payment['target_role'] ?? 'student') === 'owner'): ?>
-                            <span class="text-muted">Admin-issued owner charge</span>
+                            <span class="text-muted">Administration bill—reviewed by Admin</span>
+                            <?php elseif (!empty($payment['proof_review_notes'])): ?>
+                            <small class="text-muted"><?php echo escape($payment['proof_review_notes']); ?></small>
                             <?php else: ?>
                             <span class="text-muted">-</span>
                             <?php endif; ?>
@@ -177,3 +165,8 @@
     </div>
 </div>
 <?php endif; ?>
+
+<?php
+$userRole = 'owner';
+include VIEW_PATH . 'partials/admin_bills.php';
+?>

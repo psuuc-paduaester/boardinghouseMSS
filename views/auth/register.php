@@ -49,6 +49,10 @@
                     </div>
                     <div class="auth-body">
                         <?php echo displayMessage(); ?>
+                        <ul class="nav nav-tabs mb-4" aria-label="Account type">
+                            <li class="nav-item"><a class="nav-link active" aria-current="page" href="<?php echo BASE_URL; ?>/index.php?page=auth/register">Student</a></li>
+                            <li class="nav-item"><a class="nav-link" href="<?php echo BASE_URL; ?>/index.php?page=auth/register-owner">Owner</a></li>
+                        </ul>
                         <form method="POST" action="<?php echo BASE_URL; ?>/index.php?page=register" id="registerForm">
                             <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
                             
@@ -70,25 +74,39 @@
                                 </div>
                                 <div class="col-md-6 mb-3">
                                     <label class="form-label">Student ID *</label>
-                                    <input type="text" class="form-control" name="student_id" required placeholder="e.g., 2024-0001">
+                                    <input type="text" class="form-control" name="student_id" required minlength="8" maxlength="9" pattern="[A-Za-z0-9]{8,9}" placeholder="8-9 letters/numbers">
                                 </div>
                             </div>
                             
                             <div class="mb-3">
                                 <label class="form-label">Email Address *</label>
-                                <input type="email" class="form-control" name="email" required>
+                                <input type="email" class="form-control" name="email" required pattern="^[^@\s]+@gmail\.com$" title="Use a valid Gmail address">
+                                <small class="text-muted">Use a valid Gmail address to receive your verification code and account updates.</small>
                             </div>
                             
                             <div class="row">
                                 <div class="col-md-6 mb-3">
                                     <label class="form-label">Password *</label>
-                                    <input type="password" class="form-control" name="password" required minlength="<?php echo (int)getSystemSetting('password_min_length', PASSWORD_MIN_LENGTH); ?>">
+                                    <div class="input-group">
+                                        <input type="password" class="form-control" id="registerPassword" name="password" required minlength="<?php echo (int)getSystemSetting('password_min_length', PASSWORD_MIN_LENGTH); ?>" maxlength="72">
+                                        <button class="btn btn-outline-secondary toggle-password" type="button" data-target="registerPassword" aria-label="Show password"><i class="bi bi-eye"></i></button>
+                                    </div>
                                 </div>
                                 <div class="col-md-6 mb-3">
                                     <label class="form-label">Confirm Password *</label>
-                                    <input type="password" class="form-control" name="confirm_password" required>
+                                    <div class="input-group">
+                                        <input type="password" class="form-control" id="confirmPassword" name="confirm_password" required maxlength="72">
+                                        <button class="btn btn-outline-secondary toggle-password" type="button" data-target="confirmPassword" aria-label="Show password"><i class="bi bi-eye"></i></button>
+                                    </div>
                                 </div>
                             </div>
+                            <ul class="small text-muted mb-3" id="passwordRules">
+                                <li data-rule="length">At least <?php echo (int)getSystemSetting('password_min_length', PASSWORD_MIN_LENGTH); ?> characters</li>
+                                <li data-rule="lower">A lowercase letter</li>
+                                <li data-rule="upper">An uppercase letter</li>
+                                <li data-rule="number">A number</li>
+                                <li data-rule="special">A special character</li>
+                            </ul>
                             
                             <div class="row">
                                 <div class="col-md-6 mb-3">
@@ -118,6 +136,7 @@
                                         <option value="2">2nd Year</option>
                                         <option value="3">3rd Year</option>
                                         <option value="4">4th Year</option>
+                                        <option value="Irregular">Irregular</option>
                                     </select>
                                 </div>
                                 <div class="col-md-6 mb-3">
@@ -164,14 +183,13 @@
             var password = $('input[name="password"]').val();
             var confirmPassword = $('input[name="confirm_password"]').val();
             
-            if (password.length < 8) {
-                alert('Password must be at least 8 characters long');
+            if (password !== confirmPassword) {
+                alert('Passwords do not match!');
                 e.preventDefault();
                 return false;
             }
-            
-            if (password !== confirmPassword) {
-                alert('Passwords do not match!');
+            if (!/[a-z]/.test(password) || !/[A-Z]/.test(password) || !/[0-9]/.test(password) || !/[^a-zA-Z0-9]/.test(password)) {
+                alert('Password must include lowercase and uppercase letters, a number, and a special character.');
                 e.preventDefault();
                 return false;
             }
@@ -179,14 +197,22 @@
             return true;
         });
         
-        // Student ID format validation
-        $('input[name="student_id"]').on('blur', function() {
-            var studentId = $(this).val();
-            var pattern = /^[0-9]{4}-[0-9]{4}$/;
-            if (studentId && !pattern.test(studentId)) {
-                alert('Student ID should be in format: YYYY-XXXX (e.g., 2024-0001)');
-                $(this).val('');
-            }
+        $('.toggle-password').on('click', function() {
+            var input = document.getElementById($(this).data('target'));
+            var visible = input.type === 'password';
+            input.type = visible ? 'text' : 'password';
+            $(this).attr('aria-label', visible ? 'Hide password' : 'Show password').find('i')
+                .toggleClass('bi-eye', !visible).toggleClass('bi-eye-slash', visible);
+        });
+        $('input[name="password"]').on('input', function() {
+            var value = $(this).val();
+            var checks = {
+                length: value.length >= <?php echo (int)getSystemSetting('password_min_length', PASSWORD_MIN_LENGTH); ?> && value.length <= 72,
+                lower: /[a-z]/.test(value), upper: /[A-Z]/.test(value), number: /[0-9]/.test(value), special: /[^a-zA-Z0-9]/.test(value)
+            };
+            Object.keys(checks).forEach(function(rule) {
+                $('#passwordRules [data-rule="' + rule + '"]').toggleClass('text-success', checks[rule]).toggleClass('text-danger', value.length > 0 && !checks[rule]);
+            });
         });
     });
     </script>

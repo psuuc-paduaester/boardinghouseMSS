@@ -22,7 +22,6 @@ BHMSS (Boarding House Management System) is a multi-role web application designe
 
 - **Students** - Search, reserve, and manage their boarding accommodations
 - **Boarding House Owners** - Manage properties, rooms, reservations, and payments
-For an existing database, back it up and run `database/migrations/20261204_finalize_runtime_fields.sql` (if not already applied), followed by `database/migrations/20261204_live_change_detection.sql` and the required payment migrations below. New installations should import `database/schema.sql` and then run `database/migrations/20261204_live_change_detection.sql` once to enable automatic cross-user page refresh. The payment-upload folder at `storage/payment_documents/` must be writable by PHP; direct HTTP access to it is blocked. Admin charges and penalty actions are recorded in activity logs; a penalty cannot be cancelled after any collected amount has been allocated to it.
 
 ---
 
@@ -34,10 +33,11 @@ For an existing database, back it up and run `database/migrations/20261204_final
 - View boarding house details, amenities, and room availability
 - Submit reservation requests with move-in dates
 - Track reservation status (Pending/Approved/Rejected)
-- View and track payment history
+- Request payment dates, submit payment proof, and download paid receipts
 - Leave feedback and ratings for boarding houses
 - Update profile information
 - Emergency notifications
+- Verify a Gmail address by email OTP and wait for assessment and admin approval
 
 ### For Boarding House Owners
 - Manage boarding house profile and details
@@ -45,7 +45,8 @@ For an existing database, back it up and run `database/migrations/20261204_final
 - Add and manage rooms (capacity, type, pricing)
 - View and manage reservation requests
 - Approve or reject reservations with notes
-- Record and track payments
+- Request reservation termination and track payment reviews
+- View payment and reservation reports with analytics
 - View feedback and ratings from students
 - Update personal profile
 
@@ -154,7 +155,19 @@ BHMSS/
    - Place the BHMSS folder in your web server's htdocs folder
    - Access: http://localhost/BHMSS
 
-For an existing database, back it up and run `database/migrations/20261204_finalize_runtime_fields.sql` (if not already applied), followed by `database/migrations/20261204_payment_review_and_cancellation.sql`, `database/migrations/20261204_payment_penalties.sql`, and `database/migrations/20261204_admin_owner_billing.sql` once each. The payment-upload folder at `storage/payment_documents/` must be writable by PHP; direct HTTP access to it is blocked. Admin charges and penalty actions are recorded in activity logs; a penalty cannot be cancelled after any collected amount has been allocated to it.
+5. **Upgrade an Existing Database**
+   - Back up the database first. Apply each pending migration once, in this order: `20261204_finalize_runtime_fields.sql`, `20261204_payment_review_and_cancellation.sql`, `20261204_payment_penalties.sql`, `20261204_admin_owner_billing.sql`, `20261204_live_change_detection.sql`, then `20261205_accounts_reservations_payments.sql`.
+   - Do not run the upgrade migration on a fresh install; `database/schema.sql` already contains the current schema.
+   - Ensure `storage/payment_documents/`, `storage/Images/`, and `storage/Owners_PayMethod/` are writable by PHP. Payment documents remain private and are served through authenticated routes. Public property photos and owner QR/profile images are served through the app; do not expose the `storage/` directory directly.
+
+6. **Configure Email Delivery**
+   - Registration and password recovery send email through authenticated SMTP; PHP's default `mail()` configuration does not authenticate with Gmail.
+   - For Gmail SMTP, enable 2-Step Verification on the sender account and create a Google App Password. Set these Windows environment variables for the account running Apache, then fully restart the XAMPP Control Panel and Apache:
+     - `BHMSS_SMTP_USERNAME` — sender Gmail address
+     - `BHMSS_SMTP_PASSWORD` — 16-character Google App Password without spaces (not the Gmail sign-in password)
+     - `BHMSS_MAIL_FROM` — verified sender address, usually the same Gmail address
+   - The defaults are `BHMSS_SMTP_HOST=smtp.gmail.com`, `BHMSS_SMTP_PORT=587`, and `BHMSS_SMTP_ENCRYPTION=tls`. Never store the App Password in source code or commit it.
+   - New accounts remain pending until assessment and admin approval. The approved account's temporary login credentials are sent to its verified email address.
 
 ---
 
@@ -165,21 +178,26 @@ The system comes with pre-configured test accounts. The password for all account
 ### Admin Account
 | Field | Value |
 |-------|-------|
+| Account ID | ADMIN01 |
 | Email | admin@bhmss.com |
 | Password | password |
 
 ### Student Account
 | Field | Value |
 |-------|-------|
+| Account ID | SB00001 |
 | Email | student@bhmss.com |
 | Password | password |
-| Student ID | 2024-0001 |
+| Student ID | 20240001 |
 
 ### Owner Account
 | Field | Value |
 |-------|-------|
+| Account ID | LL00001 |
 | Email | owner@bhmss.com |
 | Password | password |
+
+Sign in with either the account ID or email address. New student IDs must contain 8–9 letters and digits only; new account IDs are generated uniquely by role.
 
 > **Note**: Sample data including a boarding house, rooms, reservations, and payments are pre-loaded in the database for testing.
 
@@ -221,6 +239,7 @@ The system implements multiple security measures:
 | `activity_logs` | System activity logging |
 | `settings` | System configuration |
 | `rate_limits` | Login attempt tracking |
+| `account_sequences` | Role-specific unique account ID counters |
 
 ### Views
 
@@ -283,7 +302,7 @@ define('LOCKOUT_DURATION', 900); // seconds
 3. Sets up boarding house details
 4. Adds rooms with pricing
 5. Reviews and approves/rejects reservations
-6. Records payments from tenants
+6. Submits student payment requests and tracks their status
 
 ### Admin Accreditation Flow
 1. Owner registers with boarding house details

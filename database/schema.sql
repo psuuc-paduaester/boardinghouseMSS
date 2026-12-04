@@ -19,6 +19,17 @@ CREATE TABLE users (
     INDEX idx_status (status)
 ) ENGINE=InnoDB;
 
+-- Short-lived, one-time codes for password recovery.
+CREATE TABLE password_reset_tokens (
+    user_id INT PRIMARY KEY,
+    token_hash VARCHAR(255) NOT NULL,
+    expires_at DATETIME NOT NULL,
+    attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    INDEX idx_password_reset_expiry (expires_at)
+) ENGINE=InnoDB;
+
 -- Students table
 CREATE TABLE students (
     id INT PRIMARY KEY AUTO_INCREMENT,
@@ -78,6 +89,8 @@ CREATE TABLE boarding_houses (
     rules TEXT,
     amenities JSON,
     images JSON,
+    gcash_qr_image VARCHAR(255) NULL,
+    bank_qr_image VARCHAR(255) NULL,
     rental_single DECIMAL(10,2),
     rental_double DECIMAL(10,2),
     rental_triple DECIMAL(10,2),
@@ -175,6 +188,12 @@ CREATE TABLE payments (
     payment_method VARCHAR(50),
     reference_number VARCHAR(100),
     receipt_image VARCHAR(255),
+    proof_image VARCHAR(255),
+    proof_amount DECIMAL(10,2) NULL,
+    proof_status ENUM('none', 'submitted', 'approved', 'rejected') NOT NULL DEFAULT 'none',
+    proof_reviewed_by INT NULL,
+    proof_reviewed_at TIMESTAMP NULL,
+    proof_review_notes TEXT NULL,
     notes TEXT,
     recorded_by INT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -185,6 +204,7 @@ CREATE TABLE payments (
     FOREIGN KEY (boarding_house_id) REFERENCES boarding_houses(id) ON DELETE CASCADE,
     FOREIGN KEY (recorded_by) REFERENCES users(id) ON DELETE SET NULL,
     FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL,
+    FOREIGN KEY (proof_reviewed_by) REFERENCES users(id) ON DELETE SET NULL,
     FOREIGN KEY (penalty_applied_by) REFERENCES users(id) ON DELETE SET NULL,
     FOREIGN KEY (penalty_cancelled_by) REFERENCES users(id) ON DELETE SET NULL,
     INDEX idx_reservation (reservation_id),
@@ -192,7 +212,40 @@ CREATE TABLE payments (
     INDEX idx_status (status),
     INDEX idx_payment_approval (approval_status),
     INDEX idx_due_date (due_date),
+    INDEX idx_payment_proof_status (proof_status),
     INDEX idx_month (month_covered)
+) ENGINE=InnoDB;
+
+-- Administration bills are separate from owner-to-student charges.
+CREATE TABLE admin_bills (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    batch_token CHAR(32) NOT NULL,
+    recipient_user_id INT NOT NULL,
+    created_by INT NULL,
+    title VARCHAR(150) NOT NULL,
+    description TEXT,
+    amount DECIMAL(10,2) NOT NULL,
+    amount_paid DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    due_date DATE NOT NULL,
+    status ENUM('unpaid', 'overdue', 'paid', 'cancelled') NOT NULL DEFAULT 'unpaid',
+    payment_method VARCHAR(50),
+    payment_method_other VARCHAR(100),
+    reference_number VARCHAR(100),
+    proof_image VARCHAR(255),
+    proof_status ENUM('none', 'submitted', 'approved', 'rejected') NOT NULL DEFAULT 'none',
+    paid_date DATE,
+    reviewed_by INT NULL,
+    reviewed_at TIMESTAMP NULL,
+    review_notes TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (recipient_user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
+    FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL,
+    UNIQUE KEY uq_admin_bill_batch_recipient (batch_token, recipient_user_id),
+    INDEX idx_admin_bill_recipient_status (recipient_user_id, status),
+    INDEX idx_admin_bill_proof_status (proof_status, status),
+    INDEX idx_admin_bill_due_date (due_date)
 ) ENGINE=InnoDB;
 
 -- Feedback & Ratings table

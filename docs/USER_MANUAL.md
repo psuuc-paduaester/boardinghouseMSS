@@ -137,6 +137,13 @@ To use BHMSS, you need:
 2. Click **"Logout"**
 3. You will be redirected to the login page
 
+### Recovering a forgotten password
+
+1. Select **"Forgot password?"** on the login page and enter the email address on your active account
+2. Enter the one-time code sent to that email within 10 minutes
+3. Choose and confirm a new password that meets the displayed requirements
+4. If no email arrives, check spam or contact an administrator
+
 ---
 
 # 3. STUDENT USER GUIDE
@@ -224,7 +231,9 @@ Your reservation can have one of these statuses:
    - Due date
    - Status (Paid, Partial, Overdue, Unpaid)
 3. Admin-issued payment requests and penalties appear here only when addressed to your student account
-4. Contact your boarding house owner or the administrator if you need more details
+4. Use the displayed QR code or other instructions from your boarding-house owner to pay
+5. Submit the amount, payment method, reference, and receipt for an approved owner charge; the owner confirms or rejects the proof. If only part of the balance is confirmed, the charge remains open and you can submit proof for the remaining balance
+6. Administration-issued bills are shown separately and their payment proof is reviewed by an administrator
 
 ## 3.6 Giving Feedback
 
@@ -352,21 +361,25 @@ If you haven't set up your boarding house yet:
 4. The student will be notified
 5. Room occupancy will be reduced
 
-## 4.5 Recording Payments
+## 4.5 Managing Student Payments
 
-1. Click **"Payments"** in the sidebar
-2. Find the payment record
-3. Click **"Record Payment"**
-4. Enter payment details:
-   - **Amount** - Payment amount received
-   - **Method** - Cash, GCash, Bank Transfer, etc.
-   - **Reference Number** - Transaction reference
-   - **Notes** - Any additional notes
-5. Click **"Save Payment"**
+1. Click **"Payments"** in the sidebar and add or update your GCash and bank-transfer QR codes when needed
+2. Select a student with an approved reservation, enter the charge amount and due date, and attach its supporting document
+3. Submit the charge for administrator approval; students cannot see it before approval
+4. After a student pays and submits proof, review the receipt and transaction details
+5. Confirm the proof to apply the submitted amount to the balance, or reject it with a note so the student can resubmit. A partial confirmation leaves the charge open for further payments
+6. Apply or cancel penalties using the administrator controls; owners cannot manually mark a student's payment as received
 
-In the Payments tab, an owner can also submit a payment charge to a student with an approved reservation. New owner-submitted charges remain hidden from the student until an administrator approves them. Administrator-issued charges billed to the owner appear in the same tab, marked as owner charges; the owner cannot record collection against their own bill.
+Administration-issued bills appear separately in this page. Submit proof for those bills to the administrator; their review is not part of the owner-to-student transaction.
 
-## 4.6 Viewing Feedback
+## 4.6 Generating Financial Statements
+
+1. Click **"Reports"** in the sidebar
+2. Filter approved charges by due-date range, student, or charge status
+3. Review per-student totals and the charge ledger, including confirmed collections and outstanding or overdue balances
+4. Click **"Download CSV"** to generate a spreadsheet-compatible statement, or **"Print / Save PDF"** to print or save the filtered report
+
+## 4.7 Viewing Feedback
 
 1. Click **"Feedback"** in the sidebar
 2. View feedback from students:
@@ -374,7 +387,7 @@ In the Payments tab, an owner can also submit a payment charge to a student with
    - Comments
    - Date submitted
 
-## 4.7 Updating Your Profile
+## 4.8 Updating Your Profile
 
 1. Click **"My Profile"** in the sidebar
 2. Update your personal details
@@ -491,11 +504,11 @@ After logging in, you will see the admin dashboard with:
 ## 5.6 Managing Payments
 
 1. Click **"Payments"** in the sidebar
-2. Use **"Post a Payment to a Student or Owner"** to issue an approved charge directly to a student with an approved reservation or a boarding-house owner
-3. Review owner-submitted student payment requests and approve or reject them
-4. Apply a penalty to an unsettled payment, or cancel it while no amount has been allocated to the penalty
-5. Record received payments against owner-addressed charges and review payment status across properties
-6. Penalty and payment actions are written to the activity log
+2. Issue a separate administration bill to selected active students/owners or all active students/owners
+3. Review and confirm or reject proof submitted for administration bills
+4. Review owner-submitted student charges and approve or reject them before they are visible to students
+5. Apply a penalty to an unsettled owner-to-student charge, or cancel it while no amount has been allocated to the penalty
+6. Owners—not administrators—confirm student payment proofs for approved owner charges
 
 ## 5.7 Managing Feedback
 
@@ -524,6 +537,8 @@ After logging in, you will see the admin dashboard with:
    - Payment Reports
    - Occupancy Reports
    - Bona Fide Resident Report
+3. Use the student and owner financial statement tables to monitor approved owner charges, confirmed collections, balances, overdue amounts, and pending approvals/proof reviews
+4. Review the separate administration billing ledger for bills issued to students and owners, paid amounts, balances, due status, and submitted proof
 
 ## 5.10 Viewing Activity Logs
 
@@ -789,7 +804,7 @@ The accreditation system ensures all boarding houses in BHMSS meet certain stand
 
 ### Phase 3: Managing Operations
 ```
-1. Review Reservations → 2. Approve/Reject → 3. Record Payments → 4. Handle Issues
+1. Review Reservations → 2. Approve/Reject → 3. Submit charges for admin approval → 4. Confirm student payment proofs
 ```
 
 **Detailed Steps:**
@@ -798,8 +813,8 @@ The accreditation system ensures all boarding houses in BHMSS meet certain stand
 3. Make decision:
    - Approve: Update room occupancy, notify student
    - Reject: Provide reason, notify student
-4. Record incoming payments
-5. Track payment status
+4. Submit student charges for admin approval and review proofs submitted by students
+5. Track payment status and separately submit proof for administration bills
 6. Respond to student inquiries
 7. Handle any issues or complaints
 
@@ -898,6 +913,8 @@ A: Contact your boarding house owner first. If unresolved, contact the school ad
 ### Q: How do I update my profile information?
 A: Go to "My Profile" in the sidebar, make your changes, and click "Save Changes".
 
+Your Student ID is fixed after registration and cannot be changed from your profile. Contact an administrator if it needs correction.
+
 ### Q: Can I change my password?
 A: Contact the administrator to reset your password if you've forgotten it.
 
@@ -927,8 +944,8 @@ A: Yes, go to "My Boarding House" to update your information.
 ### Q: What happens when a reservation is approved?
 A: The room's occupancy count increases, and the student is notified.
 
-### Q: How do I record a payment?
-A: Go to "Payments", find the payment record, and click "Record Payment".
+### Q: How is a student payment confirmed?
+A: The student submits payment proof for an approved charge. The boarding-house owner reviews and confirms or rejects that proof.
 
 ### Q: Can I reject a reservation request?
 A: Yes, you can reject any reservation with a reason. The student will be notified.
@@ -1135,8 +1152,8 @@ This section provides detailed solutions to common problems you may encounter wh
 
 **Detailed Solutions:**
 1. **Contact owner** - Provide proof of payment (receipt, transaction ID)
-2. **Wait for processing** - Owners should record payments within 1-2 business days
-3. **Follow up** - Send a reminder if not recorded after 3 days
+2. **Wait for processing** - The owner reviews the proof and confirms or rejects it
+3. **Follow up** - Contact the owner if the proof remains under review
 
 ## 9.5 Technical Problems
 

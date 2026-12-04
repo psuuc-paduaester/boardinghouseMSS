@@ -38,16 +38,19 @@
                         <td><?php echo getStatusBadge($res['status']); ?></td>
                         <td>
                             <button class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#reservationDetails<?php echo intval($res['id']); ?>" aria-label="View reservation details"><i class="bi bi-eye"></i></button>
-                            <?php if ($res['status'] === 'pending' || ($res['status'] === 'approved' && ($res['move_in_date'] ?? '') > date('Y-m-d'))): ?>
-                            <form method="POST" action="<?php echo BASE_URL; ?>/index.php?page=student/reservations" class="d-inline" onsubmit="return confirm('Cancel this reservation?')">
+                            <?php if (in_array($res['status'], ['pending', 'approved'], true) && in_array($res['termination_status'] ?? 'none', ['none', 'rejected'], true)): ?>
+                            <form method="POST" action="<?php echo BASE_URL; ?>/index.php?page=student/reservations" class="d-inline" onsubmit="return confirm('Submit this termination request to the administrator?')">
                                 <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
                                 <input type="hidden" name="id" value="<?php echo intval($res['id']); ?>">
                                 <input type="hidden" name="action" value="cancel">
-                                <button type="submit" class="btn btn-sm btn-outline-danger" title="Cancel reservation">
+                                <input type="text" name="termination_reason" class="form-control form-control-sm d-inline-block" style="max-width: 150px" maxlength="500" placeholder="Reason" required aria-label="Termination reason">
+                                <button type="submit" class="btn btn-sm btn-outline-danger" title="Request termination">
                                     <i class="bi bi-x-circle"></i>
-                                    <span class="d-none d-md-inline">Cancel</span>
+                                    <span class="d-none d-md-inline">Request termination</span>
                                 </button>
                             </form>
+                            <?php elseif (($res['termination_status'] ?? '') === 'pending'): ?>
+                            <span class="badge bg-warning text-dark">Termination awaiting admin</span>
                             <?php endif; ?>
                         </td>
                     </tr>
@@ -70,6 +73,8 @@
                             <p><strong>Move-in date:</strong> <?php echo escape(formatDate($res['move_in_date'])); ?></p>
                             <p><strong>Duration:</strong> <?php echo intval($res['duration_months']); ?> months</p>
                             <p><strong>Status:</strong> <?php echo getStatusBadge($res['status']); ?></p>
+                            <?php if (($res['termination_status'] ?? 'none') !== 'none'): ?><p><strong>Termination:</strong> <?php echo getStatusBadge($res['termination_status']); ?></p><?php endif; ?>
+                            <?php if (!empty($res['termination_reason'])): ?><p><strong>Termination reason:</strong> <?php echo escape($res['termination_reason']); ?></p><?php endif; ?>
                             <?php if (!empty($res['admin_notes'])): ?><div class="alert alert-light mb-0"><strong>Notes:</strong> <?php echo nl2br(escape($res['admin_notes'])); ?></div><?php endif; ?>
                         </div>
                     </div>

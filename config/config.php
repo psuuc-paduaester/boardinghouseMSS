@@ -35,9 +35,6 @@ define('ADMIN_ITEMS_PER_PAGE', 20);
 // File Upload Settings
 define('UPLOAD_MAX_SIZE', 5242880); // 5MB
 define('ALLOWED_IMAGE_TYPES', ['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
-define('UPLOAD_PATH', 'uploads/');
-define('IMAGES_PATH', 'uploads/images/');
-define('DOCUMENTS_PATH', 'uploads/documents/');
 
 // Session Configuration
 define('SESSION_LIFETIME', 3600); // 1 hour
@@ -51,7 +48,7 @@ define('COOKIE_SAMESITE', 'Lax');
 // Security - Strengthened
 define('CSRF_TOKEN_NAME', 'csrf_token');
 define('PASSWORD_MIN_LENGTH', 8); // Increased from 6 to 8
-define('MAX_LOGIN_ATTEMPTS', 5);
+define('MAX_LOGIN_ATTEMPTS', 3);
 define('LOCKOUT_DURATION', 900); // 15 minutes
 
 // Date & Time Format
@@ -83,7 +80,8 @@ define('UPLOADS_URL', BASE_URL . '/uploads');
 
 // Paths
 define('ROOT_PATH', dirname(__DIR__) . '/');
-define('PAYMENT_DOCUMENTS_PATH', ROOT_PATH . 'storage/payment_documents/');
+define('STORAGE_PATH', ROOT_PATH . 'storage/');
+define('PAYMENT_DOCUMENTS_PATH', STORAGE_PATH . 'payment_documents/');
 define('CONFIG_PATH', ROOT_PATH . 'config/');
 define('MODEL_PATH', ROOT_PATH . 'models/');
 define('CONTROLLER_PATH', ROOT_PATH . 'controllers/');

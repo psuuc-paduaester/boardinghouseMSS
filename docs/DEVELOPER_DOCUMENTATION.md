@@ -312,11 +312,20 @@ CREATE TABLE payments (
     payment_method VARCHAR(50),
     reference_number VARCHAR(100),
     receipt_image VARCHAR(255),
+    proof_amount DECIMAL(10,2),
+    proof_image VARCHAR(255),
+    proof_status ENUM('none', 'submitted', 'approved', 'rejected') DEFAULT 'none',
+    proof_reviewed_by INT,
+    proof_reviewed_at TIMESTAMP,
+    proof_review_notes TEXT,
+    approval_status ENUM('pending', 'approved', 'rejected') DEFAULT 'pending',
     notes TEXT,
     recorded_by INT,
     FOREIGN KEY (reservation_id) REFERENCES reservations(id) ON DELETE CASCADE
 );
 ```
+
+Owner-to-student payments follow a distinct review sequence: the owner submits a charge, an administrator approves or rejects the charge, the student submits private payment proof, and the owner confirms or rejects that proof. Administration-issued bills use the separate `admin_bills` table and are reviewed by administrators.
 
 ### Feedback Table
 ```sql
@@ -919,10 +928,12 @@ $reservation->delete($id);
 $payment = new Payment();
 
 $payment->create($data);
+$payment->createOwnerSubmission($data);
 $payment->getById($id);
 $payment->getByStudentId($studentId);
 $payment->getByBoardingHouseId($bhId);
-$payment->recordPayment($id, $amount, $method, $reference, $notes);
+$payment->submitStudentProof($id, $studentId, $amount, $method, $otherMethod, $reference, $proofImage);
+$payment->reviewStudentProof($id, $decision, $ownerUserId, $notes);
 $payment->updateOverdueStatus();
 $payment->delete($id);
 ```
@@ -1157,7 +1168,9 @@ Use these accounts for testing:
 - [ ] Students can make and cancel reservations
 - [ ] Owners can manage properties and rooms
 - [ ] Owners can approve/reject reservations
-- [ ] Owners can record payments
+- [ ] Owners can submit charges for admin approval and review student payment proofs
+- [ ] Students can submit payment proof for approved owner charges
+- [ ] Admins can issue separate bills to selected or all active students/owners
 - [ ] Admins can manage all users
 - [ ] Admins can approve boarding houses
 - [ ] Emergency broadcast works correctly
@@ -1206,11 +1219,13 @@ Use these accounts for testing:
 1. Create database in MySQL
 2. Import `database/schema.sql` into a newly created, empty database. The schema does not drop an existing database; imports into a database with existing BHMSS tables will fail rather than overwrite data.
 3. Configure database access using `BHMSS_DB_HOST`, `BHMSS_DB_NAME`, `BHMSS_DB_USER`, and `BHMSS_DB_PASS` environment variables. Set `BHMSS_BASE_URL` when the detected host/script path is not the public URL.
-   For an existing installation, back up the database and run `database/migrations/20261204_finalize_runtime_fields.sql` (if not previously applied), `database/migrations/20261204_live_change_detection.sql`, and any unapplied payment migrations (`20261204_payment_review_and_cancellation.sql`, `20261204_payment_penalties.sql`, and `20261204_admin_owner_billing.sql`) once each. The live-change migration installs database triggers that increment a shared version marker, allowing signed-in pages to detect writes from any user and safely refresh. New installations should run the live-change migration after importing the schema as well.
+   For an existing installation, back up the database and run `database/migrations/20261204_finalize_runtime_fields.sql` (if not previously applied), `database/migrations/20261204_live_change_detection.sql`, and each applicable, unapplied migration once. Payment-related migrations include `20261204_payment_review_and_cancellation.sql`, `20261204_payment_penalties.sql`, `20261204_admin_owner_billing.sql`, `20261205_accounts_reservations_payments.sql`, `20261205_admin_bills.sql`, `20261205_owner_payment_confirmation.sql`, and `20261205_payment_proof_amount.sql`; password recovery uses `20261205_password_reset_tokens.sql`. Do not reapply migrations that already ran; some contain non-repeatable `ALTER TABLE` statements. The live-change migration installs database triggers that increment a shared version marker, allowing signed-in pages to detect writes from any user and safely refresh. New installations should run the live-change migration after importing the schema as well.
    The PHP process also needs write access to `storage/payment_documents/`; keep that directory private (direct HTTP access is denied) and do not make it world-writable.
 
 ### Step 4: Update Configuration
-Set environment variables in the web-server/PHP-FPM configuration (do not commit credentials). Error display is disabled by default; review the PHP error log after deployment.
+Set environment variables in the web-server/PHP configuration (do not commit credentials). Error display is disabled by default; review the PHP error log after deployment.
+
+Email uses authenticated SMTP. For Gmail, configure `BHMSS_SMTP_USERNAME` as the sender account, `BHMSS_SMTP_PASSWORD` as that account's 16-character Google App Password without spaces, and `BHMSS_MAIL_FROM` as its verified sender address. The defaults are `smtp.gmail.com`, port `587`, and TLS. After setting Windows environment variables, fully exit and relaunch the XAMPP Control Panel so Apache inherits them. Do not use the normal Gmail sign-in password or commit SMTP credentials.
 
 ### Step 5: Secure Installation
 1. Change default admin password immediately

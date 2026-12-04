@@ -26,9 +26,22 @@ class Room {
      * Get room by ID
      */
     public function getById($id) {
-        $result = $this->db->select($this->table, ['id' => $id]);
-        if (!empty($result)) {
-            $room = $result[0];
+        $this->db->query("SELECT r.*, COALESCE(occupancy.approved_count, 0) AS approved_occupancy
+                          FROM {$this->table} r
+                          LEFT JOIN (
+                              SELECT room_id, COUNT(*) AS approved_count
+                              FROM reservations
+                              WHERE status = 'approved'
+                              GROUP BY room_id
+                          ) occupancy ON occupancy.room_id = r.id
+                          WHERE r.id = :id");
+        $this->db->bind('id', $id);
+        $room = $this->db->single();
+        if ($room) {
+            $room['current_occupancy'] = (int)$room['approved_occupancy'];
+            unset($room['approved_occupancy']);
+            $room['is_available'] = (int)$room['is_available'] === 1
+                && $room['current_occupancy'] < (int)$room['capacity'] ? 1 : 0;
             $room['amenities'] = json_decode($room['amenities'] ?? '[]', true);
             return $room;
         }
@@ -39,9 +52,24 @@ class Room {
      * Get rooms by boarding house ID
      */
     public function getByBoardingHouseId($boardingHouseId) {
-        $result = $this->db->select($this->table, ['boarding_house_id' => $boardingHouseId], 'room_number ASC');
+        $this->db->query("SELECT r.*, COALESCE(occupancy.approved_count, 0) AS approved_occupancy
+                          FROM {$this->table} r
+                          LEFT JOIN (
+                              SELECT room_id, COUNT(*) AS approved_count
+                              FROM reservations
+                              WHERE status = 'approved'
+                              GROUP BY room_id
+                          ) occupancy ON occupancy.room_id = r.id
+                          WHERE r.boarding_house_id = :boarding_house_id
+                          ORDER BY r.room_number ASC");
+        $this->db->bind('boarding_house_id', $boardingHouseId);
+        $result = $this->db->resultSet();
         
         foreach ($result as &$room) {
+            $room['current_occupancy'] = (int)$room['approved_occupancy'];
+            unset($room['approved_occupancy']);
+            $room['is_available'] = (int)$room['is_available'] === 1
+                && $room['current_occupancy'] < (int)$room['capacity'] ? 1 : 0;
             $room['amenities'] = json_decode($room['amenities'] ?? '[]', true);
         }
         
@@ -69,10 +97,17 @@ class Room {
      * Get available rooms
      */
     public function getAvailable($boardingHouseId = '', $roomType = '') {
-        $sql = "SELECT r.*, bh.name as boarding_house_name 
+        $sql = "SELECT r.*, bh.name as boarding_house_name,
+                       COALESCE(occupancy.approved_count, 0) AS approved_occupancy
                 FROM {$this->table} r 
                 JOIN boarding_houses bh ON r.boarding_house_id = bh.id
-                WHERE r.is_available = 1 AND r.current_occupancy < r.capacity";
+                LEFT JOIN (
+                    SELECT room_id, COUNT(*) AS approved_count
+                    FROM reservations
+                    WHERE status = 'approved'
+                    GROUP BY room_id
+                ) occupancy ON occupancy.room_id = r.id
+                WHERE r.is_available = 1 AND COALESCE(occupancy.approved_count, 0) < r.capacity";
         
         if (!empty($boardingHouseId)) {
             $sql .= " AND r.boarding_house_id = :bh_id";
@@ -97,6 +132,8 @@ class Room {
         $results = $this->db->resultSet();
         
         foreach ($results as &$result) {
+            $result['current_occupancy'] = (int)$result['approved_occupancy'];
+            unset($result['approved_occupancy']);
             $result['amenities'] = json_decode($result['amenities'] ?? '[]', true);
         }
         
@@ -130,17 +167,7 @@ class Room {
      * Update occupancy
      */
     public function updateOccupancy($id, $change) {
-        $room = $this->getById($id);
-        if ($room) {
-            $newOccupancy = $room['current_occupancy'] + $change;
-            $newOccupancy = max(0, min($newOccupancy, $room['capacity']));
-            
-            return $this->db->update($this->table, [
-                'current_occupancy' => $newOccupancy,
-                'is_available' => $newOccupancy < $room['capacity'] ? 1 : 0
-            ], ['id' => $id]);
-        }
-        return false;
+        return $this->syncOccupancy($id);
     }
     
     /**
@@ -173,30 +200,25 @@ class Room {
      */
     public function syncOccupancy($roomId) {
         try {
-            $sql = "UPDATE rooms 
-                    SET current_occupancy = (
-                        SELECT COUNT(*) 
-                        FROM reservations 
-                        WHERE room_id = :room_id 
-                        AND status = 'approved'
-                    ),
-                    is_available = (
-                        SELECT CASE 
-                            WHEN COUNT(*) < capacity THEN 1 
-                            ELSE 0 
+            $sql = "UPDATE rooms r
+                    LEFT JOIN (
+                        SELECT room_id, COUNT(*) AS approved_count
+                        FROM reservations
+                        WHERE status = 'approved'
+                        GROUP BY room_id
+                    ) occupancy ON occupancy.room_id = r.id
+                    SET r.current_occupancy = COALESCE(occupancy.approved_count, 0),
+                        r.is_available = CASE
+                            WHEN COALESCE(occupancy.approved_count, 0) < r.capacity THEN 1
+                            ELSE 0
                         END
-                        FROM reservations 
-                        WHERE room_id = :room_id2 
-                        AND status = 'approved'
-                    )
-                    WHERE id = :room_id3";
+                    WHERE r.id = :room_id";
             
             $this->db->query($sql);
             $this->db->bind('room_id', $roomId);
-            $this->db->bind('room_id2', $roomId);
-            $this->db->bind('room_id3', $roomId);
             return $this->db->execute();
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
+            error_log('BHMSS room occupancy sync failed: ' . $e->getMessage());
             return false;
         }
     }

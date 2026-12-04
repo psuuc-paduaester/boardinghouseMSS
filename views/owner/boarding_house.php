@@ -102,7 +102,7 @@
 <div class="modal fade" id="registerBhModal" tabindex="-1">
     <div class="modal-dialog modal-lg">
         <div class="modal-content">
-            <form method="POST" action="<?php echo BASE_URL; ?>/index.php?page=owner/boarding-house">
+            <form method="POST" enctype="multipart/form-data" action="<?php echo BASE_URL; ?>/index.php?page=owner/boarding-house">
                 <input type="hidden" name="form_action" value="save_boarding_house">
                 <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
                 <div class="modal-header">
@@ -138,6 +138,9 @@
                     <div class="mb-3">
                         <label class="form-label">Description</label>
                         <textarea class="form-control" name="description" rows="3" placeholder="Describe your boarding house"></textarea>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-4 mb-3"><label class="form-label">Property images</label><input class="form-control" type="file" name="house_images[]" accept="image/jpeg,image/png,image/gif,image/webp" multiple></div>
                     </div>
                     <div class="row">
                         <div class="col-md-4 mb-3">
@@ -178,7 +181,7 @@
 <div class="modal fade" id="editBhModal" tabindex="-1">
     <div class="modal-dialog modal-lg">
         <div class="modal-content">
-            <form method="POST" action="<?php echo BASE_URL; ?>/index.php?page=owner/boarding-house">
+            <form method="POST" enctype="multipart/form-data" action="<?php echo BASE_URL; ?>/index.php?page=owner/boarding-house">
                 <input type="hidden" name="form_action" value="save_boarding_house">
                 <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
                 <div class="modal-header">
@@ -213,6 +216,12 @@
                     <div class="mb-3">
                         <label class="form-label">Description</label>
                         <textarea class="form-control" name="description" rows="3"><?php echo htmlspecialchars($boarding_house['description'] ?? ''); ?></textarea>
+                    </div>
+                    <?php foreach (($boarding_house['images'] ?? []) as $houseImage): ?>
+                    <img src="<?php echo escape(imageStorageUrl((string)$houseImage)); ?>" alt="Boarding house photo" class="rounded me-2 mb-2" style="width:100px;height:80px;object-fit:cover">
+                    <?php endforeach; ?>
+                    <div class="row">
+                        <div class="col-md-4 mb-3"><label class="form-label">Add property images</label><input class="form-control" type="file" name="house_images[]" accept="image/jpeg,image/png,image/gif,image/webp" multiple></div>
                     </div>
                     <div class="row">
                         <div class="col-md-4 mb-3">

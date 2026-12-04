@@ -48,6 +48,7 @@ class Student {
      * Update student
      */
     public function update($id, $data) {
+        unset($data['student_id']);
         return $this->db->update($this->table, $data, ['id' => $id]);
     }
     
@@ -185,6 +186,7 @@ class Student {
      * Update profile
      */
     public function updateProfile($id, $data) {
+        unset($data['student_id']);
         return $this->db->update($this->table, $data, ['id' => $id]);
     }
     

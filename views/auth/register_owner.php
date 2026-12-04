@@ -74,6 +74,10 @@
                     </div>
                     <div class="auth-body">
                         <?php echo displayMessage(); ?>
+                        <ul class="nav nav-tabs mb-4" aria-label="Account type">
+                            <li class="nav-item"><a class="nav-link" href="<?php echo BASE_URL; ?>/index.php?page=auth/register">Student</a></li>
+                            <li class="nav-item"><a class="nav-link active" aria-current="page" href="<?php echo BASE_URL; ?>/index.php?page=auth/register-owner">Owner</a></li>
+                        </ul>
                         <form method="POST" action="<?php echo BASE_URL; ?>/index.php?page=register-owner">
                             <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
                             
@@ -92,7 +96,8 @@
                             <div class="row">
                                 <div class="col-md-6 mb-3">
                                     <label class="form-label">Email Address *</label>
-                                    <input type="email" class="form-control" name="email" required>
+                                    <input type="email" class="form-control" name="email" required pattern="^[^@\s]+@gmail\.com$" title="Use a valid Gmail address">
+                                    <small class="text-muted">Use a valid Gmail address to receive your verification code and account updates.</small>
                                 </div>
                                 <div class="col-md-6 mb-3">
                                     <label class="form-label">Phone Number *</label>
@@ -108,13 +113,26 @@
                             <div class="row">
                                 <div class="col-md-6 mb-3">
                                     <label class="form-label">Password *</label>
-                                    <input type="password" class="form-control" name="password" required minlength="<?php echo (int)getSystemSetting('password_min_length', PASSWORD_MIN_LENGTH); ?>">
+                                    <div class="input-group">
+                                        <input type="password" class="form-control" id="ownerPassword" name="password" required minlength="<?php echo (int)getSystemSetting('password_min_length', PASSWORD_MIN_LENGTH); ?>" maxlength="72">
+                                        <button class="btn btn-outline-secondary toggle-password" type="button" data-target="ownerPassword" aria-label="Show password"><i class="bi bi-eye"></i></button>
+                                    </div>
                                 </div>
                                 <div class="col-md-6 mb-3">
                                     <label class="form-label">Confirm Password *</label>
-                                    <input type="password" class="form-control" name="confirm_password" required>
+                                    <div class="input-group">
+                                        <input type="password" class="form-control" id="ownerConfirmPassword" name="confirm_password" required maxlength="72">
+                                        <button class="btn btn-outline-secondary toggle-password" type="button" data-target="ownerConfirmPassword" aria-label="Show password"><i class="bi bi-eye"></i></button>
+                                    </div>
                                 </div>
                             </div>
+                            <ul class="small text-muted mb-3" id="passwordRules">
+                                <li data-rule="length">At least <?php echo (int)getSystemSetting('password_min_length', PASSWORD_MIN_LENGTH); ?> characters</li>
+                                <li data-rule="lower">A lowercase letter</li>
+                                <li data-rule="upper">An uppercase letter</li>
+                                <li data-rule="number">A number</li>
+                                <li data-rule="special">A special character</li>
+                            </ul>
                             
                             <hr class="my-4">
                             
@@ -174,14 +192,14 @@
             var password = $('input[name="password"]').val();
             var confirmPassword = $('input[name="confirm_password"]').val();
             
-            if (password.length < 8) {
-                alert('Password must be at least 8 characters long');
+            if (password !== confirmPassword) {
+                alert('Passwords do not match!');
                 e.preventDefault();
                 return false;
             }
-            
-            if (password !== confirmPassword) {
-                alert('Passwords do not match!');
+            if (password.length < <?php echo (int)getSystemSetting('password_min_length', PASSWORD_MIN_LENGTH); ?> || password.length > 72
+                || !/[a-z]/.test(password) || !/[A-Z]/.test(password) || !/[0-9]/.test(password) || !/[^a-zA-Z0-9]/.test(password)) {
+                alert('Password must meet all the displayed strength requirements.');
                 e.preventDefault();
                 return false;
             }
@@ -197,6 +215,23 @@
             if (phone && !pattern.test(phone)) {
                 alert('Please enter a valid Philippine phone number (e.g., 09123456789)');
             }
+        });
+        $('.toggle-password').on('click', function() {
+            var input = document.getElementById($(this).data('target'));
+            var visible = input.type === 'password';
+            input.type = visible ? 'text' : 'password';
+            $(this).attr('aria-label', visible ? 'Hide password' : 'Show password').find('i')
+                .toggleClass('bi-eye', !visible).toggleClass('bi-eye-slash', visible);
+        });
+        $('input[name="password"]').on('input', function() {
+            var value = $(this).val();
+            var checks = {
+                length: value.length >= <?php echo (int)getSystemSetting('password_min_length', PASSWORD_MIN_LENGTH); ?> && value.length <= 72,
+                lower: /[a-z]/.test(value), upper: /[A-Z]/.test(value), number: /[0-9]/.test(value), special: /[^a-zA-Z0-9]/.test(value)
+            };
+            Object.keys(checks).forEach(function(rule) {
+                $('#passwordRules [data-rule="' + rule + '"]').toggleClass('text-success', checks[rule]).toggleClass('text-danger', value.length > 0 && !checks[rule]);
+            });
         });
     });
     </script>

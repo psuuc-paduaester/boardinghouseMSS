@@ -39,21 +39,20 @@ class AdminController {
             'total_reservations' => $this->reservationModel->count(),
             'active_reservations' => $this->reservationModel->count(['status' => 'approved']),
             'pending_reservations' => $this->reservationModel->count(['status' => 'pending']),
-            'total_payments' => $this->paymentModel->count(['status' => 'paid']),
-            'overdue_payments' => $this->paymentModel->count(['status' => 'overdue'])
+            'total_payments' => $this->paymentModel->count(['target_role' => 'student', 'status' => 'paid']),
+            'overdue_payments' => $this->paymentModel->count(['target_role' => 'student', 'status' => 'overdue'])
         ];
         
-        // Calculate occupancy rate
-        $allRooms = $this->roomModel->getAvailable();
-        $totalCapacity = 0;
-        $totalOccupancy = 0;
-        
         $db = getDB();
-        $rooms = $db->select('rooms', []);
-        foreach ($rooms as $room) {
-            $totalCapacity += $room['capacity'];
-            $totalOccupancy += $room['current_occupancy'];
-        }
+        $roomStats = $db->single("SELECT
+            COALESCE(SUM(capacity), 0) AS total_capacity,
+            (SELECT COUNT(*)
+             FROM reservations res
+             JOIN rooms occupied_room ON occupied_room.id = res.room_id
+             WHERE res.status = 'approved') AS total_occupancy
+            FROM rooms");
+        $totalCapacity = (int)($roomStats['total_capacity'] ?? 0);
+        $totalOccupancy = (int)($roomStats['total_occupancy'] ?? 0);
         
         $stats['occupancy_rate'] = $totalCapacity > 0 ? round(($totalOccupancy / $totalCapacity) * 100) : 0;
         

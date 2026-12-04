@@ -243,6 +243,7 @@ function getStatusBadge($status) {
         'approved' => '<span class="badge bg-success">Approved</span>',
         'rejected' => '<span class="badge bg-danger">Rejected</span>',
         'cancelled' => '<span class="badge bg-secondary">Cancelled</span>',
+        'terminated' => '<span class="badge bg-dark">Terminated</span>',
         'completed' => '<span class="badge bg-info">Completed</span>',
         'expired' => '<span class="badge bg-dark">Expired</span>',
         'active' => '<span class="badge bg-success">Active</span>',
@@ -350,18 +351,422 @@ function validatePassword($password) {
     if (strlen($password) < $minimumLength) {
         $errors[] = "Password must be at least " . $minimumLength . " characters";
     }
-    
-    // Check for at least one letter
-    if (!preg_match('/[a-zA-Z]/', $password)) {
-        $errors[] = "Password must contain at least one letter";
+    if (strlen($password) > 72) {
+        $errors[] = "Password must not exceed 72 characters";
     }
-    
-    // Check for at least one number (optional but recommended)
+    if (!preg_match('/[a-z]/', $password)) {
+        $errors[] = "Password must contain a lowercase letter";
+    }
+    if (!preg_match('/[A-Z]/', $password)) {
+        $errors[] = "Password must contain an uppercase letter";
+    }
     if (!preg_match('/[0-9]/', $password)) {
-        $errors[] = "Password should contain at least one number";
+        $errors[] = "Password must contain a number";
+    }
+    if (!preg_match('/[^a-zA-Z0-9]/', $password)) {
+        $errors[] = "Password must contain a special character";
     }
     
     return empty($errors) ? true : $errors;
+}
+
+function validateGmailAddress($email) {
+    return is_string($email)
+        && filter_var($email, FILTER_VALIDATE_EMAIL) !== false
+        && strtolower(substr(strrchr($email, '@') ?: '', 1)) === 'gmail.com';
+}
+
+function bhmssSmtpReadResponse($socket) {
+    $lines = [];
+    do {
+        $line = fgets($socket, 515);
+        if ($line === false) {
+            return false;
+        }
+        $line = rtrim($line, "\r\n");
+        $lines[] = $line;
+        if (count($lines) > 100) {
+            return false;
+        }
+    } while (strlen($line) >= 4 && $line[3] === '-');
+
+    return [
+        'code' => strlen($lines[0]) >= 3 ? (int)substr($lines[0], 0, 3) : 0,
+        'lines' => $lines
+    ];
+}
+
+function bhmssSmtpWrite($socket, $data) {
+    $length = strlen($data);
+    $written = 0;
+    while ($written < $length) {
+        $result = fwrite($socket, substr($data, $written));
+        if ($result === false || $result === 0) {
+            return false;
+        }
+        $written += $result;
+    }
+    return true;
+}
+
+function bhmssSmtpCommand($socket, $command, $expectedCodes, $operation) {
+    if (!bhmssSmtpWrite($socket, $command . "\r\n")) {
+        error_log('BHMSS SMTP delivery failed while sending ' . $operation . '.');
+        return false;
+    }
+    $response = bhmssSmtpReadResponse($socket);
+    if ($response === false || !in_array($response['code'], $expectedCodes, true)) {
+        $code = $response === false ? 'no response' : (string)$response['code'];
+        error_log('BHMSS SMTP server rejected ' . $operation . ' (response ' . $code . ').');
+        return false;
+    }
+    return true;
+}
+
+function sendSystemEmail($to, $subject, $body) {
+    if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
+        error_log('BHMSS SMTP delivery skipped: recipient address is invalid.');
+        return false;
+    }
+
+    $host = trim((string)(getenv('BHMSS_SMTP_HOST') ?: 'smtp.gmail.com'));
+    $portValue = getenv('BHMSS_SMTP_PORT');
+    $port = $portValue === false || $portValue === '' ? 587 : filter_var($portValue, FILTER_VALIDATE_INT);
+    $encryption = strtolower(trim((string)(getenv('BHMSS_SMTP_ENCRYPTION') ?: 'tls')));
+    $username = trim((string)(getenv('BHMSS_SMTP_USERNAME') ?: ''));
+    $password = (string)(getenv('BHMSS_SMTP_PASSWORD') ?: '');
+    $from = trim((string)(getenv('BHMSS_MAIL_FROM') ?: $username));
+    $fromName = trim((string)(getenv('BHMSS_MAIL_FROM_NAME') ?: 'BHMSS'));
+
+    if (!preg_match('/\A[a-z0-9.-]+\z/i', $host)
+        || $port === false || $port < 1 || $port > 65535
+        || !in_array($encryption, ['tls', 'ssl'], true)
+        || $username === '' || $password === ''
+        || !filter_var($from, FILTER_VALIDATE_EMAIL)) {
+        error_log('BHMSS SMTP delivery unavailable: configure valid SMTP host, port, encryption, credentials, and sender.');
+        return false;
+    }
+
+    $fromName = str_replace(["\r", "\n"], '', $fromName);
+    $subject = str_replace(["\r", "\n"], '', (string)$subject);
+    $hostname = preg_replace('/[^a-z0-9.-]/i', '-', (string)(gethostname() ?: 'localhost'));
+    if ($hostname === '') {
+        $hostname = 'localhost';
+    }
+    $transport = $encryption === 'ssl' ? 'ssl://' : 'tcp://';
+    $sslContext = stream_context_create([
+        'ssl' => [
+            'peer_name' => $host,
+            'verify_peer' => true,
+            'verify_peer_name' => true,
+            'allow_self_signed' => false
+        ]
+    ]);
+    $socket = @stream_socket_client(
+        $transport . $host . ':' . $port,
+        $errorCode,
+        $errorMessage,
+        15,
+        STREAM_CLIENT_CONNECT,
+        $sslContext
+    );
+    if (!$socket) {
+        error_log('BHMSS SMTP connection failed (' . (int)$errorCode . '): ' . $errorMessage);
+        return false;
+    }
+
+    stream_set_timeout($socket, 15);
+    try {
+        $greeting = bhmssSmtpReadResponse($socket);
+        if ($greeting === false || $greeting['code'] !== 220) {
+            error_log('BHMSS SMTP server did not provide a valid greeting.');
+            return false;
+        }
+        if (!bhmssSmtpCommand($socket, 'EHLO ' . $hostname, [250], 'EHLO')) {
+            return false;
+        }
+        if ($encryption === 'tls') {
+            if (!bhmssSmtpCommand($socket, 'STARTTLS', [220], 'STARTTLS')
+                || !stream_socket_enable_crypto($socket, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) {
+                error_log('BHMSS SMTP TLS negotiation failed.');
+                return false;
+            }
+            if (!bhmssSmtpCommand($socket, 'EHLO ' . $hostname, [250], 'EHLO after TLS')) {
+                return false;
+            }
+        }
+        if (!bhmssSmtpCommand($socket, 'AUTH LOGIN', [334], 'SMTP authentication')
+            || !bhmssSmtpCommand($socket, base64_encode($username), [334], 'SMTP username')
+            || !bhmssSmtpCommand($socket, base64_encode($password), [235], 'SMTP password')
+            || !bhmssSmtpCommand($socket, 'MAIL FROM:<' . $from . '>', [250], 'sender')
+            || !bhmssSmtpCommand($socket, 'RCPT TO:<' . $to . '>', [250, 251], 'recipient')
+            || !bhmssSmtpCommand($socket, 'DATA', [354], 'message data')) {
+            return false;
+        }
+
+        $headers = [
+            'Date: ' . date(DATE_RFC2822),
+            'From: ' . mb_encode_mimeheader($fromName, 'UTF-8') . ' <' . $from . '>',
+            'To: ' . $to,
+            'Subject: ' . mb_encode_mimeheader($subject, 'UTF-8'),
+            'MIME-Version: 1.0',
+            'Content-Type: text/plain; charset=UTF-8',
+            'Content-Transfer-Encoding: 8bit'
+        ];
+        $messageBody = str_replace(["\r\n", "\r"], "\n", (string)$body);
+        $messageBody = str_replace("\n", "\r\n", $messageBody);
+        $messageBody = preg_replace('/^\./m', '..', $messageBody);
+        $message = implode("\r\n", $headers) . "\r\n\r\n" . $messageBody . "\r\n.\r\n";
+        if (!bhmssSmtpWrite($socket, $message)) {
+            error_log('BHMSS SMTP delivery failed while sending message data.');
+            return false;
+        }
+        $deliveryResponse = bhmssSmtpReadResponse($socket);
+        if ($deliveryResponse === false || $deliveryResponse['code'] !== 250) {
+            $code = $deliveryResponse === false ? 'no response' : (string)$deliveryResponse['code'];
+            error_log('BHMSS SMTP server rejected message delivery (response ' . $code . ').');
+            return false;
+        }
+        bhmssSmtpCommand($socket, 'QUIT', [221], 'connection close');
+        return true;
+    } finally {
+        fclose($socket);
+    }
+}
+
+function storePrivatePaymentDocument($file) {
+    if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK
+        || !is_uploaded_file($file['tmp_name'] ?? '') || (int)($file['size'] ?? 0) < 1
+        || (int)$file['size'] > UPLOAD_MAX_SIZE) {
+        return ['error' => 'Choose a valid document no larger than 5 MB.'];
+    }
+    $mime = (new finfo(FILEINFO_MIME_TYPE))->file($file['tmp_name']);
+    $extensions = ['application/pdf' => 'pdf', 'image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+    if (!isset($extensions[$mime])) {
+        return ['error' => 'Documents must be PDF, JPEG, PNG, or WebP files.'];
+    }
+    if (!is_dir(PAYMENT_DOCUMENTS_PATH) && !mkdir(PAYMENT_DOCUMENTS_PATH, 0700, true) && !is_dir(PAYMENT_DOCUMENTS_PATH)) {
+        error_log('BHMSS private payment-document storage could not be created.');
+        return ['error' => 'Private document storage is unavailable.'];
+    }
+    $name = bin2hex(random_bytes(16)) . '.' . $extensions[$mime];
+    $path = PAYMENT_DOCUMENTS_PATH . $name;
+    if (!move_uploaded_file($file['tmp_name'], $path)) {
+        error_log('BHMSS private payment document could not be moved into storage.');
+        return ['error' => 'The document could not be saved.'];
+    }
+    return ['name' => $name, 'path' => $path];
+}
+
+function isStoredImageReference($relativePath) {
+    if (!is_string($relativePath)) {
+        return false;
+    }
+
+    return preg_match(
+        '#\A(?:Images/(?:General|Students/[1-9][0-9]*/profile_images)|Owners_PayMethod/[1-9][0-9]*/(?:property_images|profile_images|qr_codes))/[a-f0-9]{32}\.(?:jpg|png|gif|webp)\z|\A(?:Admin_PayMethod/(?:BT1|QR1)\.JPG|Owners_PayMethod/owner[1-9][0-9]*/(?:BT1|QR1)\.JPG)\z#D',
+        $relativePath
+    ) === 1;
+}
+
+function resolveStoredImagePath($relativePath) {
+    if (!isStoredImageReference($relativePath)) {
+        return null;
+    }
+
+    $storageRoot = realpath(STORAGE_PATH);
+    $imagePath = realpath(STORAGE_PATH . str_replace('/', DIRECTORY_SEPARATOR, $relativePath));
+    if ($storageRoot === false || $imagePath === false) {
+        return null;
+    }
+
+    $storagePrefix = rtrim($storageRoot, "\\/") . DIRECTORY_SEPARATOR;
+    if (strncmp($imagePath, $storagePrefix, strlen($storagePrefix)) !== 0 || !is_file($imagePath)) {
+        return null;
+    }
+
+    return $imagePath;
+}
+
+function imageStorageUrl($relativePath) {
+    if (!is_string($relativePath) || trim($relativePath) === '') {
+        return '';
+    }
+
+    if (isStoredImageReference($relativePath)) {
+        return BASE_URL . '/index.php?page=storage-image&path=' . rawurlencode($relativePath);
+    }
+
+    return UPLOADS_URL . '/images/' . rawurlencode(basename(str_replace('\\', '/', $relativePath)));
+}
+
+function getLegacyOwnerPaymentQrImages($ownerId) {
+    $ownerId = (int)$ownerId;
+    if ($ownerId < 1) {
+        return [];
+    }
+
+    $directory = 'Owners_PayMethod/owner' . $ownerId . '/';
+    $images = [];
+    foreach (['gcash_qr_image' => 'QR1.JPG', 'bank_qr_image' => 'BT1.JPG'] as $field => $filename) {
+        $relativePath = $directory . $filename;
+        if (resolveStoredImagePath($relativePath) !== null) {
+            $images[$field] = $relativePath;
+        }
+    }
+
+    return $images;
+}
+
+function isOwnerPaymentQrImage($ownerId, $relativePath) {
+    $ownerId = (int)$ownerId;
+    if ($ownerId < 1 || !is_string($relativePath)) {
+        return false;
+    }
+
+    if (preg_match(
+        '#\AOwners_PayMethod/' . $ownerId . '/qr_codes/[a-f0-9]{32}\.(?:jpg|png|gif|webp)\z#D',
+        $relativePath
+    ) === 1) {
+        return true;
+    }
+
+    return in_array($relativePath, [
+        'Owners_PayMethod/owner' . $ownerId . '/QR1.JPG',
+        'Owners_PayMethod/owner' . $ownerId . '/BT1.JPG'
+    ], true);
+}
+
+function deleteStoredImageUpload($relativePath) {
+    $imagePath = resolveStoredImagePath($relativePath);
+    if ($imagePath !== null && !unlink($imagePath)) {
+        error_log('BHMSS stored image cleanup failed.');
+    }
+}
+
+function storePublicImageUpload($file, $relativeDirectory = 'Images/General') {
+    if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+        return null;
+    }
+    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK
+        || !is_uploaded_file($file['tmp_name'] ?? '') || (int)($file['size'] ?? 0) < 1
+        || (int)$file['size'] > UPLOAD_MAX_SIZE) {
+        return ['error' => 'Choose an image no larger than 5 MB.'];
+    }
+    $mime = (new finfo(FILEINFO_MIME_TYPE))->file($file['tmp_name']);
+    $extensions = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/gif' => 'gif', 'image/webp' => 'webp'];
+    if (!isset($extensions[$mime]) || !in_array($mime, ALLOWED_IMAGE_TYPES, true)
+        || @getimagesize($file['tmp_name']) === false) {
+        return ['error' => 'Only valid JPEG, PNG, GIF, or WebP images are allowed.'];
+    }
+
+    if (!is_string($relativeDirectory)
+        || !preg_match('#\A(?:Images/(?:General|Students/[1-9][0-9]*/profile_images)|Owners_PayMethod/[1-9][0-9]*/(?:property_images|profile_images|qr_codes))\z#D', $relativeDirectory)) {
+        error_log('BHMSS image upload received an invalid storage directory.');
+        return ['error' => 'Image storage location is invalid.'];
+    }
+
+    $directory = STORAGE_PATH . str_replace('/', DIRECTORY_SEPARATOR, $relativeDirectory) . DIRECTORY_SEPARATOR;
+    if (!is_dir($directory) && !mkdir($directory, 0755, true) && !is_dir($directory)) {
+        error_log('BHMSS image storage could not be created.');
+        return ['error' => 'Image storage is unavailable.'];
+    }
+    $name = bin2hex(random_bytes(16)) . '.' . $extensions[$mime];
+    if (!move_uploaded_file($file['tmp_name'], $directory . $name)) {
+        error_log('BHMSS image file could not be moved into storage.');
+        return ['error' => 'The image could not be saved.'];
+    }
+    return ['name' => $relativeDirectory . '/' . $name];
+}
+
+function storePublicImageUploads($files, $maximum = 10, $relativeDirectory = 'Images/General') {
+    if (!is_array($files) || !isset($files['name']) || !is_array($files['name'])) {
+        return [];
+    }
+    if (count($files['name']) > $maximum) {
+        return ['error' => 'You can upload at most ' . $maximum . ' images at a time.'];
+    }
+    $stored = [];
+    foreach ($files['name'] as $index => $originalName) {
+        if (($files['error'][$index] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+            continue;
+        }
+        $result = storePublicImageUpload([
+            'name' => $originalName,
+            'type' => $files['type'][$index] ?? '',
+            'tmp_name' => $files['tmp_name'][$index] ?? '',
+            'error' => $files['error'][$index] ?? UPLOAD_ERR_NO_FILE,
+            'size' => $files['size'][$index] ?? 0
+        ], $relativeDirectory);
+        if (isset($result['error'])) {
+            foreach ($stored as $image) {
+                deleteStoredImageUpload($image);
+            }
+            return $result;
+        }
+        $stored[] = $result['name'];
+    }
+    return $stored;
+}
+
+function buildPaymentReceiptPdf($payment) {
+    $method = (string)($payment['payment_method'] ?? 'Not recorded');
+    if ($method === 'Other' && !empty($payment['payment_method_other'])) {
+        $method .= ': ' . $payment['payment_method_other'];
+    }
+    $lines = [
+        'BOARDING HOUSE MANAGEMENT SYSTEM - PAYMENT RECEIPT',
+        'Receipt number: BHMSS-' . date('Y') . '-' . str_pad((string)$payment['id'], 7, '0', STR_PAD_LEFT),
+        'Payment ID: ' . (int)$payment['id'],
+        'Payer: ' . ($payment['student_name'] ?? 'Student'),
+        'Email: ' . ($payment['student_email'] ?? ''),
+        'Boarding house: ' . ($payment['boarding_house_name'] ?? ''),
+        'Address: ' . ($payment['boarding_house_address'] ?? ''),
+        'Payment type: ' . ucfirst((string)($payment['payment_type'] ?? 'monthly')),
+        'Month covered: ' . (!empty($payment['month_covered']) ? date('F Y', strtotime($payment['month_covered'])) : 'N/A'),
+        'Amount paid: PHP ' . number_format((float)($payment['amount_paid'] ?? 0), 2),
+        'Payment method: ' . $method,
+        'Reference number: ' . ($payment['reference_number'] ?? 'N/A'),
+        'Paid date: ' . (!empty($payment['paid_date']) ? date('F j, Y', strtotime($payment['paid_date'])) : 'N/A'),
+        'Generated: ' . date('F j, Y g:i A')
+    ];
+    $printLines = [];
+    foreach ($lines as $line) {
+        $ascii = iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', (string)$line);
+        $text = $ascii === false ? preg_replace('/[^\x20-\x7E]/', '', (string)$line) : $ascii;
+        foreach (explode("\n", wordwrap($text, 80, "\n", true)) as $wrappedLine) {
+            $printLines[] = str_replace(['\\', '(', ')'], ['\\\\', '\\(', '\\)'], $wrappedLine);
+        }
+    }
+
+    $commands = "BT\n/F1 11 Tf\n50 760 Td\n";
+    foreach ($printLines as $index => $line) {
+        if ($index > 0) {
+            $commands .= "0 -32 Td\n";
+        }
+        $commands .= '(' . $line . ") Tj\n";
+    }
+    $commands .= "ET\n";
+    $objects = [
+        '<< /Type /Catalog /Pages 2 0 R >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+        '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+        '<< /Length ' . strlen($commands) . " >>\nstream\n" . $commands . "endstream"
+    ];
+    $pdf = "%PDF-1.4\n";
+    $offsets = [0];
+    foreach ($objects as $index => $object) {
+        $offsets[] = strlen($pdf);
+        $pdf .= ($index + 1) . " 0 obj\n" . $object . "\nendobj\n";
+    }
+    $xrefOffset = strlen($pdf);
+    $pdf .= "xref\n0 " . (count($objects) + 1) . "\n0000000000 65535 f \n";
+    for ($index = 1; $index <= count($objects); $index++) {
+        $pdf .= sprintf("%010d 00000 n \n", $offsets[$index]);
+    }
+    $pdf .= "trailer\n<< /Size " . (count($objects) + 1) . " /Root 1 0 R >>\nstartxref\n" . $xrefOffset . "\n%%EOF";
+    return $pdf;
 }
 
 /**
@@ -403,8 +808,7 @@ function validateDate($date, $format = 'Y-m-d') {
  * Validate student ID format
  */
 function validateStudentId($studentId) {
-    // Format: YYYY-XXXX (e.g., 2024-0001)
-    return is_string($studentId) && preg_match('/^[0-9]{4}-[0-9]{4}$/', $studentId) === 1;
+    return is_string($studentId) && preg_match('/\A[A-Za-z0-9]{8,9}\z/', $studentId) === 1;
 }
 
 /**

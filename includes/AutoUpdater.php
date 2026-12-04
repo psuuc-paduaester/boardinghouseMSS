@@ -88,34 +88,22 @@ class AutoUpdater {
      */
     public function syncRoomOccupancy() {
         try {
-            // First, reset all room occupancy to 0
-            $this->db->query("UPDATE rooms SET current_occupancy = 0");
-            $this->db->execute();
-            
-            // Then, count approved reservations per room and update
-            $sql = "UPDATE rooms r 
-                    SET r.current_occupancy = (
-                        SELECT COUNT(*) 
-                        FROM reservations res 
-                        WHERE res.room_id = r.id 
-                        AND res.status = 'approved'
-                    )
-                    WHERE r.id IN (
-                        SELECT DISTINCT room_id 
-                        FROM reservations 
-                        WHERE status = 'approved' 
-                        AND room_id IS NOT NULL
-                    )";
-            
+            $sql = "UPDATE rooms r
+                    LEFT JOIN (
+                        SELECT room_id, COUNT(*) AS approved_count
+                        FROM reservations
+                        WHERE status = 'approved'
+                        GROUP BY room_id
+                    ) occupancy ON occupancy.room_id = r.id
+                    SET r.current_occupancy = COALESCE(occupancy.approved_count, 0),
+                        r.is_available = CASE
+                            WHEN COALESCE(occupancy.approved_count, 0) < r.capacity THEN 1
+                            ELSE 0
+                        END";
             $this->db->query($sql);
-            $this->db->execute();
-            
-            // Update room availability based on occupancy
-            $this->db->query("UPDATE rooms SET is_available = 0 WHERE current_occupancy >= capacity");
-            $this->db->execute();
-            
-            $this->db->query("UPDATE rooms SET is_available = 1 WHERE current_occupancy < capacity");
-            $this->db->execute();
+            if (!$this->db->execute()) {
+                throw new RuntimeException('Room occupancy synchronization failed.');
+            }
             
             return [
                 'success' => true,
@@ -210,7 +198,13 @@ class AutoUpdater {
         $result = $this->db->single("SELECT COUNT(*) as count FROM payments WHERE status = 'overdue'");
         $stats['overdue_payments'] = $result['count'] ?? 0;
         
-        $result = $this->db->single("SELECT SUM(capacity) as total_capacity, SUM(current_occupancy) as total_occupancy FROM rooms");
+        $result = $this->db->single("SELECT
+            COALESCE(SUM(capacity), 0) AS total_capacity,
+            (SELECT COUNT(*)
+             FROM reservations res
+             JOIN rooms occupied_room ON occupied_room.id = res.room_id
+             WHERE res.status = 'approved') AS total_occupancy
+            FROM rooms");
         $stats['total_capacity'] = $result['total_capacity'] ?? 0;
         $stats['total_occupancy'] = $result['total_occupancy'] ?? 0;
         $stats['occupancy_rate'] = $stats['total_capacity'] > 0 ? round(($stats['total_occupancy'] / $stats['total_capacity']) * 100) : 0;
@@ -269,7 +263,13 @@ function getAdminStatsAPI() {
     $result = $db->single("SELECT COUNT(*) as count FROM rooms");
     $stats['total_rooms'] = $result['count'] ?? 0;
     
-    $result = $db->single("SELECT SUM(capacity) as total_capacity, SUM(current_occupancy) as total_occupancy FROM rooms");
+    $result = $db->single("SELECT
+        COALESCE(SUM(capacity), 0) AS total_capacity,
+        (SELECT COUNT(*)
+         FROM reservations res
+         JOIN rooms occupied_room ON occupied_room.id = res.room_id
+         WHERE res.status = 'approved') AS total_occupancy
+        FROM rooms");
     $stats['total_capacity'] = $result['total_capacity'] ?? 0;
     $stats['total_occupancy'] = $result['total_occupancy'] ?? 0;
     $stats['occupancy_rate'] = $stats['total_capacity'] > 0 ? round(($stats['total_occupancy'] / $stats['total_capacity']) * 100) : 0;
@@ -291,14 +291,31 @@ function getOwnerStatsAPI($boardingHouseId) {
     $result = $db->single("SELECT COUNT(*) as count FROM reservations WHERE boarding_house_id = :bh_id AND status = 'pending'", ['bh_id' => $boardingHouseId]);
     $stats['pending_reservations'] = $result['count'] ?? 0;
     
-    $result = $db->single("SELECT COUNT(*) as count FROM reservations WHERE boarding_house_id = :bh_id AND status = 'approved'", ['bh_id' => $boardingHouseId]);
-    $stats['active_tenants'] = $result['count'] ?? 0;
-    
-    $result = $db->single("SELECT COUNT(*) as count FROM rooms WHERE boarding_house_id = :bh_id", ['bh_id' => $boardingHouseId]);
-    $stats['total_rooms'] = $result['count'] ?? 0;
-    
-    $result = $db->single("SELECT COUNT(*) as count FROM rooms WHERE boarding_house_id = :bh_id AND is_available = 1 AND current_occupancy < capacity", ['bh_id' => $boardingHouseId]);
+    $result = $db->single("SELECT COUNT(*) AS count
+                           FROM rooms r
+                           WHERE r.boarding_house_id = :bh_id AND r.is_available = 1
+                             AND (SELECT COUNT(*) FROM reservations res
+                                  WHERE res.room_id = r.id AND res.status = 'approved') < r.capacity",
+                          ['bh_id' => $boardingHouseId]);
     $stats['available_rooms'] = $result['count'] ?? 0;
+
+    $result = $db->single("SELECT
+                               COUNT(*) AS total_rooms,
+                               COALESCE(SUM(capacity), 0) AS total_capacity,
+                               (SELECT COUNT(*)
+                                FROM reservations res
+                                JOIN rooms occupied_room ON occupied_room.id = res.room_id
+                                WHERE occupied_room.boarding_house_id = :occupancy_bh_id
+                                  AND res.status = 'approved') AS total_occupancy
+                           FROM rooms
+                           WHERE boarding_house_id = :bh_id",
+                          ['occupancy_bh_id' => $boardingHouseId, 'bh_id' => $boardingHouseId]);
+    $stats['total_rooms'] = $result['total_rooms'] ?? 0;
+    $stats['total_capacity'] = $result['total_capacity'] ?? 0;
+    $stats['active_tenants'] = $result['total_occupancy'] ?? 0;
+    $stats['occupancy_rate'] = $stats['total_capacity'] > 0
+        ? round(($stats['active_tenants'] / $stats['total_capacity']) * 100)
+        : 0;
     
     $result = $db->single("SELECT COALESCE(SUM(amount_paid), 0) as total FROM payments WHERE boarding_house_id = :bh_id AND target_role = 'student' AND status = 'paid' AND YEAR(paid_date) = YEAR(CURDATE()) AND MONTH(paid_date) = MONTH(CURDATE())", ['bh_id' => $boardingHouseId]);
     $stats['monthly_revenue'] = $result['total'] ?? 0;

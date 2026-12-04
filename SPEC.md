@@ -190,10 +190,12 @@
 - View tenant list
 
 **Payment Management:**
-- Record payments
+- Submit student payment requests
+- Add owner payment QR codes
 - View payment history
-- Generate receipts
-- Mark as paid/overdue
+- Submit proof of payment
+- Administrator validation and receipt generation
+- Track unpaid/overdue status
 
 ### Admin Portal
 
@@ -471,7 +473,8 @@ CREATE TABLE settings (
 - [ ] Owner can set rental rates
 - [ ] Owner can manage rooms
 - [ ] Owner can approve/reject reservations
-- [ ] Owner can record payments
+- [ ] Owner can submit student payment requests and upload payment QR codes
+- [ ] Only admins can approve requests and validate student payment proof
 
 ### Admin Portal
 - [ ] Dashboard shows accurate statistics

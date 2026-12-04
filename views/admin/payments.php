@@ -6,85 +6,7 @@
     </div>
 </div>
 
-<div class="card mb-4">
-    <div class="card-header bg-white py-3"><h5 class="mb-0">Post a Payment to a Student or Owner</h5></div>
-    <div class="card-body">
-        <form method="POST" action="<?php echo BASE_URL; ?>/index.php?page=admin/payments" class="row g-3">
-            <input type="hidden" name="form_action" value="admin_create_charge">
-            <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
-            <div class="col-md-4">
-                <label class="form-label" for="target_role">Charge recipient type</label>
-                <select class="form-select" name="target_role" id="target_role" required>
-                    <option value="student">Student</option>
-                    <option value="owner">Boarding-house owner</option>
-                </select>
-            </div>
-            <div class="col-md-8" id="student_recipient_group">
-                <label class="form-label" for="student_reservation_id">Student / approved reservation</label>
-                <select class="form-select" name="student_reservation_id" id="student_reservation_id" required>
-                    <option value="">Select student</option>
-                    <?php foreach ($studentReservations as $reservation): ?>
-                    <option value="<?php echo (int)$reservation['id']; ?>"><?php echo escape(trim(($reservation['student_first_name'] ?? '') . ' ' . ($reservation['student_last_name'] ?? ''))); ?> · <?php echo escape($reservation['student_id'] ?? ''); ?> · <?php echo escape($reservation['boarding_house_name'] ?? ''); ?> · Reservation #<?php echo (int)$reservation['id']; ?></option>
-                    <?php endforeach; ?>
-                </select>
-                <?php if (empty($studentReservations)): ?><small class="text-muted">Only students with an approved reservation can be charged.</small><?php endif; ?>
-            </div>
-            <div class="col-md-8 d-none" id="owner_recipient_group">
-                <label class="form-label" for="owner_boarding_house_id">Boarding house / owner</label>
-                <select class="form-select" name="owner_boarding_house_id" id="owner_boarding_house_id" disabled>
-                    <option value="">Select an owner</option>
-                    <?php foreach ($ownerBoardingHouses as $house): ?>
-                    <option value="<?php echo (int)$house['id']; ?>"><?php echo escape(trim(($house['owner_first_name'] ?? '') . ' ' . ($house['owner_last_name'] ?? ''))); ?> · <?php echo escape($house['name']); ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-            <div class="col-md-3 col-lg-2">
-                <label class="form-label" for="admin_charge_amount">Amount</label>
-                <input class="form-control" type="number" id="admin_charge_amount" name="amount" min="0.01" max="10000000" step="0.01" required>
-            </div>
-            <div class="col-md-3 col-lg-2">
-                <label class="form-label" for="admin_charge_due_date">Due date</label>
-                <input class="form-control" type="date" id="admin_charge_due_date" name="due_date" required>
-            </div>
-            <div class="col-md-3 col-lg-2">
-                <label class="form-label" for="admin_charge_type">Payment type</label>
-                <select class="form-select" name="payment_type" id="admin_charge_type" required>
-                    <option value="other">Other / fee</option>
-                    <option value="monthly">Monthly</option>
-                    <option value="deposit">Deposit</option>
-                    <option value="advance">Advance</option>
-                </select>
-            </div>
-            <div class="col-md-9 col-lg-8">
-                <label class="form-label" for="admin_charge_notes">Reason / description</label>
-                <input class="form-control" type="text" name="notes" id="admin_charge_notes" maxlength="2000" placeholder="Explain why this payment is due">
-            </div>
-            <div class="col-12"><button class="btn btn-primary" type="submit"><i class="bi bi-send me-1"></i>Post payment to recipient</button></div>
-        </form>
-    </div>
-</div>
-
-<script>
-(() => {
-    const role = document.getElementById('target_role');
-    const studentGroup = document.getElementById('student_recipient_group');
-    const ownerGroup = document.getElementById('owner_recipient_group');
-    const studentSelect = document.getElementById('student_reservation_id');
-    const ownerSelect = document.getElementById('owner_boarding_house_id');
-    if (!role || !studentGroup || !ownerGroup || !studentSelect || !ownerSelect) return;
-    const toggleRecipient = () => {
-        const ownerTarget = role.value === 'owner';
-        studentGroup.classList.toggle('d-none', ownerTarget);
-        ownerGroup.classList.toggle('d-none', !ownerTarget);
-        studentSelect.disabled = ownerTarget;
-        studentSelect.required = !ownerTarget;
-        ownerSelect.disabled = !ownerTarget;
-        ownerSelect.required = ownerTarget;
-    };
-    role.addEventListener('change', toggleRecipient);
-    toggleRecipient();
-})();
-</script>
+<?php include VIEW_PATH . 'partials/admin_bill_management.php'; ?>
 
 <div class="card">
     <div class="card-body">
@@ -135,6 +57,9 @@
                             <?php if (!empty($pay['receipt_image'])): ?>
                             <a class="btn btn-sm btn-outline-secondary" href="<?php echo BASE_URL; ?>/index.php?page=payment-document&amp;id=<?php echo (int)$pay['id']; ?>">Receipt</a>
                             <?php endif; ?>
+                            <?php if (!empty($pay['proof_image'])): ?>
+                            <a class="btn btn-sm btn-outline-primary" href="<?php echo BASE_URL; ?>/index.php?page=payment-proof&amp;id=<?php echo (int)$pay['id']; ?>">Student proof</a>
+                            <?php endif; ?>
                         </td>
                         <td>
                             <?php if ($pay['approval_status'] === 'pending'): ?>
@@ -172,19 +97,6 @@
                             </form>
                             <?php elseif ($pay['approval_status'] === 'approved' && (float)($pay['penalty_amount'] ?? 0) > 0): ?>
                             <small class="text-muted d-block mt-2">Penalty has been partly or fully settled and cannot be cancelled.</small>
-                            <?php endif; ?>
-
-                            <?php if (($pay['target_role'] ?? 'student') === 'owner' && $pay['approval_status'] === 'approved' && $pay['status'] !== 'paid' && $pay['status'] !== 'cancelled'): ?>
-                            <?php $adminRemaining = max(0, (float)$pay['amount'] + (float)($pay['penalty_amount'] ?? 0) - (float)($pay['amount_paid'] ?? 0)); ?>
-                            <form method="POST" action="<?php echo BASE_URL; ?>/index.php?page=admin/payments" class="d-grid gap-2 mt-2">
-                                <input type="hidden" name="form_action" value="admin_record_owner_payment">
-                                <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
-                                <input type="hidden" name="payment_id" value="<?php echo (int)$pay['id']; ?>">
-                                <input class="form-control form-control-sm" type="number" name="amount" min="0.01" max="<?php echo number_format($adminRemaining, 2, '.', ''); ?>" step="0.01" value="<?php echo number_format($adminRemaining, 2, '.', ''); ?>" aria-label="Amount received" required>
-                                <select class="form-select form-select-sm" name="payment_method" aria-label="Payment method"><option>Cash</option><option>GCash</option><option>Bank Transfer</option><option>Other</option></select>
-                                <input class="form-control form-control-sm" type="text" name="reference_number" maxlength="100" placeholder="Reference (optional)">
-                                <button class="btn btn-sm btn-success" type="submit">Record owner payment</button>
-                            </form>
                             <?php endif; ?>
 
                             <?php if (($pay['approval_status'] !== 'approved' && $pay['approval_status'] !== 'pending')
