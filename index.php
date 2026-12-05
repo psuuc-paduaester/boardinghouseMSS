@@ -10,6 +10,11 @@ header('X-Frame-Options: SAMEORIGIN');
 header('X-XSS-Protection: 1; mode=block');
 header('Referrer-Policy: strict-origin-when-cross-origin');
 
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && !array_key_exists('page', $_GET)) {
+    require __DIR__ . '/portfolio.php';
+    exit;
+}
+
 // Load settings required before PHP initializes the session.
 require_once 'config/config.php';
 
@@ -49,6 +54,7 @@ require_once MODEL_PATH . 'AdminBill.php';
 require_once MODEL_PATH . 'PasswordReset.php';
 require_once MODEL_PATH . 'Feedback.php';
 require_once MODEL_PATH . 'Notification.php';
+require_once CONTROLLER_PATH . 'AuthController.php';
 
 // Load AutoUpdater service for automatic data synchronization
 require_once INCLUDE_PATH . 'AutoUpdater.php';
@@ -270,9 +276,15 @@ if (!empty($action) && !empty($_POST['id']) && validateCSRFToken($_POST['csrf_to
             $room = $roomModel->getById($id);
             $boardingHouse = (new BoardingHouse())->getByOwnerId($_SESSION['owner_id'] ?? 0);
             if ($room && $boardingHouse && (int)$room['boarding_house_id'] === (int)$boardingHouse['id']) {
-                $roomModel->delete($id);
-                showMessage('Room deleted!', 'success');
-                logActivity($_SESSION['user_id'], 'delete_room', 'Deleted room #' . $id);
+                if ($roomModel->delete($id)) {
+                    foreach (($room['images'] ?? []) as $roomImage) {
+                        deleteStoredImageUpload($roomImage);
+                    }
+                    showMessage('Room deleted!', 'success');
+                    logActivity($_SESSION['user_id'], 'delete_room', 'Deleted room #' . $id);
+                } else {
+                    showMessage('Room could not be deleted.', 'danger');
+                }
             } else {
                 showMessage('Room not found', 'danger');
             }
@@ -474,7 +486,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_action'])) {
         unset($_SESSION['pending_password_reset'], $_SESSION['show_password_reset_prompt']);
         clearRateLimit('password_reset_verify');
         clearRateLimit('password_reset');
-        clearRateLimit('login');
         logActivity($resetUserId, 'password_reset', 'Password reset completed using email verification');
         showMessage(
             $keepCurrentSession
@@ -552,19 +563,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_action'])) {
         $confirmPassword = is_string($_POST['confirm_password'] ?? null) ? $_POST['confirm_password'] : '';
         $userModel = new User();
         $user = $userModel->getById((int)$_SESSION['user_id']);
-        if (!validateEmail($email)) {
+        if (!$user) {
+            showMessage('Administrator account was not found.', 'danger');
+        } elseif (strlen($email) > 100 || !validateEmail($email)) {
             showMessage('Enter a valid email address.', 'danger');
         } elseif ($userModel->emailExists($email, (int)$_SESSION['user_id'])) {
             showMessage('That email address is already in use.', 'danger');
-        } elseif ($password !== '' && (strlen($password) < 8 || $password !== $confirmPassword)) {
-            showMessage('Passwords must match and contain at least 8 characters.', 'danger');
+        } elseif (($password !== '' || $confirmPassword !== '')
+            && ($password === '' || validatePassword($password) !== true || $password !== $confirmPassword)) {
+            $passwordValidation = $password === '' ? ['Enter a new password.'] : validatePassword($password);
+            showMessage($password !== $confirmPassword
+                ? 'New password and confirmation must match.'
+                : implode(' ', $passwordValidation), 'danger');
         } else {
             $data = ['email' => $email];
-            if ($password !== '') $data['password'] = $password;
-            $userModel->update((int)$_SESSION['user_id'], $data);
-            $_SESSION['user_email'] = $email;
-            showMessage('Profile updated successfully.', 'success');
-            logActivity($_SESSION['user_id'], 'update_profile', 'Updated admin profile');
+            if ($password !== '') {
+                $data['password'] = $password;
+            }
+            if ($userModel->update((int)$_SESSION['user_id'], $data)) {
+                $_SESSION['user_email'] = $email;
+                showMessage('Profile updated successfully.', 'success');
+                logActivity($_SESSION['user_id'], 'update_profile', 'Updated admin profile');
+            } else {
+                showMessage('Profile could not be updated. Please try again.', 'danger');
+            }
         }
         redirect(BASE_URL . '/index.php?page=admin/profile');
     }
@@ -600,13 +622,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_action'])) {
         } elseif ($group === 'security') {
             $values = [
                 'session_lifetime' => filter_var($_POST['session_lifetime'] ?? null, FILTER_VALIDATE_INT),
-                'max_login_attempts' => filter_var($_POST['max_login_attempts'] ?? null, FILTER_VALIDATE_INT),
-                'lockout_duration' => filter_var($_POST['lockout_duration'] ?? null, FILTER_VALIDATE_INT),
                 'password_min_length' => filter_var($_POST['password_min_length'] ?? null, FILTER_VALIDATE_INT)
             ];
             $valid = $values['session_lifetime'] !== false && $values['session_lifetime'] >= 300 && $values['session_lifetime'] <= 86400
-                && $values['max_login_attempts'] !== false && $values['max_login_attempts'] >= 3 && $values['max_login_attempts'] <= 20
-                && $values['lockout_duration'] !== false && $values['lockout_duration'] >= 60 && $values['lockout_duration'] <= 86400
                 && $values['password_min_length'] !== false && $values['password_min_length'] >= 8 && $values['password_min_length'] <= 128;
             $types = array_fill_keys(array_keys($values), 'integer');
         } else {
@@ -668,7 +686,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_action'])) {
             'rental_double' => filter_var($_POST['rental_double'] ?? null, FILTER_VALIDATE_FLOAT),
             'rental_triple' => filter_var($_POST['rental_triple'] ?? null, FILTER_VALIDATE_FLOAT)
         ];
-        if (trim((string)($_POST['name'] ?? '')) === '' || trim((string)($_POST['address'] ?? '')) === '') {
+        $address = trim((string)($_POST['address'] ?? ''));
+        if (trim((string)($_POST['name'] ?? '')) === '' || $address === '') {
             showMessage('Boarding house name and address are required.', 'danger');
             redirect(BASE_URL . '/index.php?page=owner/boarding-house');
         }
@@ -682,27 +701,70 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_action'])) {
         $latitude = filter_var($_POST['latitude'] ?? null, FILTER_VALIDATE_FLOAT);
         $longitude = filter_var($_POST['longitude'] ?? null, FILTER_VALIDATE_FLOAT);
         if ($latitude === false || $longitude === false || $latitude === null || $longitude === null
-            || abs((float)$latitude) > 90 || abs((float)$longitude) > 180) {
-            showMessage('Choose your boarding-house location on the map before saving.', 'warning');
+            || !is_finite((float)$latitude) || !is_finite((float)$longitude)
+            || abs((float)$latitude) > 90) {
+            showMessage('Enter valid decimal-degree coordinates: latitude must be between -90 and 90; longitude must be a number.', 'warning');
+            redirect(BASE_URL . '/index.php?page=owner/boarding-house');
+        }
+        $longitude = fmod((float)$longitude + 180, 360);
+        if ($longitude < 0) $longitude += 360;
+        $longitude -= 180;
+
+        $contactPerson = trim((string)($_POST['contact_person'] ?? ''));
+        $contactPhone = sanitize($_POST['contact_phone'] ?? '');
+        if ($contactPerson === '' || strlen($contactPerson) > 100 || !validatePhone($contactPhone)) {
+            showMessage('Enter a contact person and a valid Philippine phone number.', 'warning');
+            redirect(BASE_URL . '/index.php?page=owner/boarding-house');
+        }
+
+        $existingHouseImages = is_array($existing['images'] ?? null) ? $existing['images'] : [];
+        $selectedHouseImageCount = 0;
+        if (is_array($_FILES['house_images']['name'] ?? null)) {
+            foreach ($_FILES['house_images']['name'] as $index => $fileName) {
+                if (trim((string)$fileName) !== ''
+                    && (int)($_FILES['house_images']['error'][$index] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+                    $selectedHouseImageCount++;
+                }
+            }
+        }
+        if (count($existingHouseImages) + $selectedHouseImageCount > 10) {
+            showMessage('A boarding house can have at most 10 property photos.', 'danger');
+            redirect(BASE_URL . '/index.php?page=owner/boarding-house');
+        }
+
+        $uploadedHouseImages = storePublicImageUploads(
+            $_FILES['house_images'] ?? null,
+            10,
+            'Owners_PayMethod/' . (int)$ownerId . '/property_images'
+        );
+        if (isset($uploadedHouseImages['error'])) {
+            showMessage($uploadedHouseImages['error'], 'danger');
             redirect(BASE_URL . '/index.php?page=owner/boarding-house');
         }
         
         $data = [
             'name' => sanitize($_POST['name'] ?? ''),
-            'address' => sanitize($_POST['address'] ?? ''),
+            'address' => sanitize($address),
             'barangay' => sanitize($_POST['barangay'] ?? ''),
             'description' => sanitize($_POST['description'] ?? ''),
             'rental_single' => floatval($_POST['rental_single'] ?? getSystemSetting('default_rental_single', DEFAULT_RENTAL_SINGLE)),
             'rental_double' => floatval($_POST['rental_double'] ?? getSystemSetting('default_rental_double', DEFAULT_RENTAL_DOUBLE)),
             'rental_triple' => floatval($_POST['rental_triple'] ?? getSystemSetting('default_rental_triple', DEFAULT_RENTAL_TRIPLE)),
-            'contact_person' => sanitize($_POST['contact_person'] ?? ''),
-            'contact_phone' => sanitize($_POST['contact_phone'] ?? ''),
+            'contact_person' => sanitize($contactPerson),
+            'contact_phone' => $contactPhone,
             'latitude' => (float)$latitude,
-            'longitude' => (float)$longitude
+            'longitude' => (float)$longitude,
+            'images' => array_merge(
+                is_array($existing['images'] ?? null) ? $existing['images'] : [],
+                $uploadedHouseImages
+            )
         ];
         
         if ($existing) {
             if (!$bhModel->update($existing['id'], $data)) {
+                foreach ($uploadedHouseImages as $houseImage) {
+                    deleteStoredImageUpload($houseImage);
+                }
                 showMessage('Boarding house update failed.', 'danger');
                 redirect(BASE_URL . '/index.php?page=owner/boarding-house');
             }
@@ -712,6 +774,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_action'])) {
             $data['owner_id'] = $ownerId;
             $data['accreditation_status'] = 'pending';
             if (!$bhModel->create($data)) {
+                foreach ($uploadedHouseImages as $houseImage) {
+                    deleteStoredImageUpload($houseImage);
+                }
                 showMessage('Boarding house could not be submitted.', 'danger');
                 redirect(BASE_URL . '/index.php?page=owner/boarding-house');
             }
@@ -762,6 +827,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_action'])) {
             'description' => sanitize($_POST['description'] ?? '')
         ];
         
+        $existingRoom = null;
+        $existingImages = [];
         if ($roomId > 0) {
             $existingRoom = $roomModel->getById($roomId);
             if (!$existingRoom || (int)$existingRoom['boarding_house_id'] !== (int)$boardingHouse['id']) {
@@ -776,7 +843,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_action'])) {
                 showMessage('That room number is already in use.', 'danger');
                 redirect(BASE_URL . '/index.php?page=owner/rooms');
             }
+            $existingImages = is_array($existingRoom['images'] ?? null) ? $existingRoom['images'] : [];
+        } else {
+            if ($roomModel->roomNumberExists($boardingHouse['id'], $roomNumber)) {
+                showMessage('That room number is already in use.', 'danger');
+                redirect(BASE_URL . '/index.php?page=owner/rooms');
+            }
+        }
+
+        $uploadedImages = storePublicImageUploads(
+            $_FILES['room_images'] ?? null,
+            10,
+            'Owners_PayMethod/' . (int)$ownerId . '/room_images'
+        );
+        if (isset($uploadedImages['error'])) {
+            showMessage($uploadedImages['error'], 'danger');
+            redirect(BASE_URL . '/index.php?page=owner/rooms');
+        }
+
+        $roomImages = array_merge($existingImages, $uploadedImages);
+        if (count($roomImages) < 1) {
+            foreach ($uploadedImages as $roomImage) {
+                deleteStoredImageUpload($roomImage);
+            }
+            showMessage('Each room must have at least 1 photo.', 'danger');
+            redirect(BASE_URL . '/index.php?page=owner/rooms');
+        }
+
+        $data['images'] = $roomImages;
+        if ($roomId > 0) {
             if (!$roomModel->update($roomId, $data)) {
+                foreach ($uploadedImages as $roomImage) {
+                    deleteStoredImageUpload($roomImage);
+                }
                 showMessage('Room update failed.', 'danger');
                 redirect(BASE_URL . '/index.php?page=owner/rooms');
             }
@@ -785,7 +884,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_action'])) {
         } else {
             $data['current_occupancy'] = 0;
             $data['is_available'] = 1;
-            if ($roomModel->roomNumberExists($boardingHouse['id'], $roomNumber) || !$roomModel->create($data)) {
+            if (!$roomModel->create($data)) {
+                foreach ($uploadedImages as $roomImage) {
+                    deleteStoredImageUpload($roomImage);
+                }
                 showMessage('Room could not be added. Check the room number and try again.', 'danger');
                 redirect(BASE_URL . '/index.php?page=owner/rooms');
             }
@@ -1253,7 +1355,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_action'])) {
 
         $batch = (new AdminBill())->createBatch(
             $_POST['recipient_user_ids'] ?? [],
-            ($_POST['bill_all'] ?? '') === '1',
+            is_string($_POST['recipient_scope'] ?? null) ? $_POST['recipient_scope'] : '',
             is_string($_POST['bill_batch_token'] ?? null) ? $_POST['bill_batch_token'] : '',
             (int)$_SESSION['user_id'],
             $title,
@@ -1262,7 +1364,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_action'])) {
             $dueDate
         );
         if (!$batch) {
-            showMessage('Bills were not issued. Select active students or owners and refresh before retrying.', 'warning');
+            showMessage('Bills were not issued. Choose a valid recipient group or active recipients and refresh before retrying.', 'warning');
             redirect(BASE_URL . '/index.php?page=admin/payments');
         }
 
@@ -1404,46 +1506,108 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_action'])) {
             redirect(BASE_URL . '/index.php?page=student/profile');
         }
         
-        $studentId = $_SESSION['student_id'] ?? 0;
+        $studentId = (int)($_SESSION['student_id'] ?? 0);
         $studentModel = new Student();
-        $student = $studentModel->getById((int)$studentId);
-        $email = strtolower(trim((string)($_POST['email'] ?? '')));
+        $student = $studentModel->getById($studentId);
+        $email = is_string($_POST['email'] ?? null) ? strtolower(trim($_POST['email'])) : '';
         $password = is_string($_POST['new_password'] ?? null) ? $_POST['new_password'] : '';
         $confirmPassword = is_string($_POST['confirm_password'] ?? null) ? $_POST['confirm_password'] : '';
+        $firstName = is_string($_POST['first_name'] ?? null) ? trim($_POST['first_name']) : '';
+        $lastName = is_string($_POST['last_name'] ?? null) ? trim($_POST['last_name']) : '';
+        $middleName = is_string($_POST['middle_name'] ?? null) ? trim($_POST['middle_name']) : '';
+        $phone = is_string($_POST['phone'] ?? null) ? trim($_POST['phone']) : '';
+        $address = is_string($_POST['address'] ?? null) ? trim($_POST['address']) : null;
+        $course = is_string($_POST['course'] ?? null) ? trim($_POST['course']) : '';
+        $yearLevel = filter_var($_POST['year_level'] ?? null, FILTER_VALIDATE_INT);
+        $gender = is_string($_POST['gender'] ?? null) ? $_POST['gender'] : '';
+        $emergencyContactName = is_string($_POST['emergency_contact_name'] ?? null)
+            ? trim($_POST['emergency_contact_name'])
+            : '';
+        $emergencyContactPhone = is_string($_POST['emergency_contact_phone'] ?? null)
+            ? trim($_POST['emergency_contact_phone'])
+            : '';
         $userModel = new User();
 
         if (!$student) {
             showMessage('Student profile not found.', 'danger');
             redirect(BASE_URL . '/index.php?page=student/profile');
         }
-        if (!validateEmail($email) || $userModel->emailExists($email, (int)$_SESSION['user_id'])) {
+        if ($firstName === '' || strlen($firstName) > 50 || $lastName === '' || strlen($lastName) > 50
+            || strlen($middleName) > 50 || ($phone !== '' && !validatePhone($phone))
+            || $address === null || strlen($address) > 2000
+            || strlen($course) > 100 || !in_array($yearLevel, [1, 2, 3, 4], true)
+            || !in_array($gender, ['male', 'female', 'other'], true)
+            || strlen($emergencyContactName) > 100
+            || ($emergencyContactPhone !== '' && !validatePhone($emergencyContactPhone))) {
+            showMessage('Check the name, phone, address, course, year level, gender, and emergency-contact fields.', 'danger');
+            redirect(BASE_URL . '/index.php?page=student/profile');
+        }
+        if (strlen($email) > 100 || !validateEmail($email) || $userModel->emailExists($email, (int)$_SESSION['user_id'])) {
             showMessage('Enter a valid email address that is not already in use.', 'danger');
             redirect(BASE_URL . '/index.php?page=student/profile');
         }
-        if ($password !== '' && (strlen($password) < 8 || $password !== $confirmPassword)) {
-            showMessage('Passwords must match and contain at least 8 characters.', 'danger');
+        if (($password !== '' || $confirmPassword !== '')
+            && ($password === '' || validatePassword($password) !== true || $password !== $confirmPassword)) {
+            $passwordValidation = $password === '' ? ['Enter a new password.'] : validatePassword($password);
+            showMessage($password !== $confirmPassword
+                ? 'New password and confirmation must match.'
+                : implode(' ', $passwordValidation), 'danger');
+            redirect(BASE_URL . '/index.php?page=student/profile');
+        }
+
+        $photoUpload = storePublicImageUpload(
+            $_FILES['profile_photo'] ?? null,
+            'Images/Students/' . $studentId . '/profile_images'
+        );
+        if (isset($photoUpload['error'])) {
+            showMessage($photoUpload['error'], 'danger');
             redirect(BASE_URL . '/index.php?page=student/profile');
         }
         
         $data = [
-            'first_name' => sanitize($_POST['first_name'] ?? ''),
-            'last_name' => sanitize($_POST['last_name'] ?? ''),
-            'middle_name' => sanitize($_POST['middle_name'] ?? ''),
-            'phone' => sanitize($_POST['phone'] ?? ''),
+            'first_name' => sanitize($firstName),
+            'last_name' => sanitize($lastName),
+            'middle_name' => sanitize($middleName),
+            'phone' => sanitize($phone),
             'address' => sanitize($_POST['address'] ?? ''),
-            'course' => sanitize($_POST['course'] ?? ''),
-            'year_level' => intval($_POST['year_level'] ?? 1),
-            'gender' => sanitize($_POST['gender'] ?? 'other'),
-            'emergency_contact_name' => sanitize($_POST['emergency_contact_name'] ?? ''),
-            'emergency_contact_phone' => sanitize($_POST['emergency_contact_phone'] ?? '')
+            'course' => sanitize($course),
+            'year_level' => $yearLevel,
+            'gender' => $gender,
+            'emergency_contact_name' => sanitize($emergencyContactName),
+            'emergency_contact_phone' => sanitize($emergencyContactPhone)
         ];
+        if (isset($photoUpload['name'])) {
+            $data['photo'] = $photoUpload['name'];
+        }
         
-        $studentModel->update($studentId, $data);
         $userData = ['email' => $email];
-        if ($password !== '') $userData['password'] = $password;
-        $userModel->update((int)$_SESSION['user_id'], $userData);
+        if ($password !== '') {
+            $userData['password'] = $password;
+        }
+
+        $db->beginTransaction();
+        try {
+            if (!$studentModel->update($studentId, $data)
+                || !$userModel->update((int)$_SESSION['user_id'], $userData)
+                || !$db->commit()) {
+                throw new RuntimeException('Student profile update could not be saved.');
+            }
+        } catch (Throwable $e) {
+            if ($db->getConnection()->inTransaction()) {
+                $db->rollBack();
+            }
+            if (isset($photoUpload['name'])) {
+                deleteStoredImageUpload($photoUpload['name']);
+            }
+            error_log('BHMSS student profile update failed: ' . $e->getMessage());
+            showMessage('Profile could not be updated. Please try again.', 'danger');
+            redirect(BASE_URL . '/index.php?page=student/profile');
+        }
+        if (isset($photoUpload['name']) && !empty($student['photo'])) {
+            deleteStoredImageUpload($student['photo']);
+        }
         $_SESSION['user_email'] = $email;
-        showMessage('Profile updated!', 'success');
+        showMessage('Profile updated successfully.', 'success');
         logActivity($_SESSION['user_id'], 'update_profile', 'Updated profile');
         
         redirect(BASE_URL . '/index.php?page=student/profile');
@@ -1456,29 +1620,83 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_action'])) {
             redirect(BASE_URL . '/index.php?page=owner/profile');
         }
         
-        $ownerId = $_SESSION['owner_id'] ?? 0;
+        $ownerId = (int)($_SESSION['owner_id'] ?? 0);
         $ownerModel = new Owner();
+        $owner = $ownerModel->getById($ownerId);
         $password = is_string($_POST['new_password'] ?? null) ? $_POST['new_password'] : '';
         $confirmPassword = is_string($_POST['confirm_password'] ?? null) ? $_POST['confirm_password'] : '';
-        if ($password !== '' && (strlen($password) < 8 || $password !== $confirmPassword)) {
-            showMessage('Passwords must match and contain at least 8 characters.', 'danger');
+        $firstName = is_string($_POST['first_name'] ?? null) ? trim($_POST['first_name']) : '';
+        $lastName = is_string($_POST['last_name'] ?? null) ? trim($_POST['last_name']) : '';
+        $middleName = is_string($_POST['middle_name'] ?? null) ? trim($_POST['middle_name']) : '';
+        $phone = is_string($_POST['phone'] ?? null) ? trim($_POST['phone']) : '';
+        $address = is_string($_POST['address'] ?? null) ? trim($_POST['address']) : '';
+        $gender = is_string($_POST['gender'] ?? null) ? $_POST['gender'] : '';
+        if (!$owner) {
+            showMessage('Owner profile not found.', 'danger');
+            redirect(BASE_URL . '/index.php?page=owner/profile');
+        }
+        if ($firstName === '' || strlen($firstName) > 50 || $lastName === '' || strlen($lastName) > 50
+            || strlen($middleName) > 50 || !validatePhone($phone) || $address === ''
+            || strlen($address) > 2000 || !in_array($gender, ['male', 'female', 'other'], true)) {
+            showMessage('Enter valid name, phone, address, and gender details.', 'danger');
+            redirect(BASE_URL . '/index.php?page=owner/profile');
+        }
+        if (($password !== '' || $confirmPassword !== '')
+            && ($password === '' || validatePassword($password) !== true || $password !== $confirmPassword)) {
+            $passwordValidation = $password === '' ? ['Enter a new password.'] : validatePassword($password);
+            showMessage($password !== $confirmPassword
+                ? 'New password and confirmation must match.'
+                : implode(' ', $passwordValidation), 'danger');
+            redirect(BASE_URL . '/index.php?page=owner/profile');
+        }
+
+        $photoUpload = storePublicImageUpload(
+            $_FILES['profile_photo'] ?? null,
+            'Owners_PayMethod/' . $ownerId . '/profile_images'
+        );
+        if (isset($photoUpload['error'])) {
+            showMessage($photoUpload['error'], 'danger');
             redirect(BASE_URL . '/index.php?page=owner/profile');
         }
         
         $data = [
-            'first_name' => sanitize($_POST['first_name'] ?? ''),
-            'last_name' => sanitize($_POST['last_name'] ?? ''),
-            'middle_name' => sanitize($_POST['middle_name'] ?? ''),
-            'phone' => sanitize($_POST['phone'] ?? ''),
-            'address' => sanitize($_POST['address'] ?? ''),
-            'gender' => sanitize($_POST['gender'] ?? 'other')
+            'first_name' => sanitize($firstName),
+            'last_name' => sanitize($lastName),
+            'middle_name' => sanitize($middleName),
+            'phone' => sanitize($phone),
+            'address' => sanitize($address),
+            'gender' => $gender
         ];
-        
-        $ownerModel->update($ownerId, $data);
-        if ($password !== '') {
-            (new User())->update((int)$_SESSION['user_id'], ['password' => $password]);
+        if (isset($photoUpload['name'])) {
+            $data['photo'] = $photoUpload['name'];
         }
-        showMessage('Profile updated!', 'success');
+        
+        $db->beginTransaction();
+        try {
+            if (!$ownerModel->update($ownerId, $data)) {
+                throw new RuntimeException('Owner profile update could not be saved.');
+            }
+            if ($password !== '' && !(new User())->update((int)$_SESSION['user_id'], ['password' => $password])) {
+                throw new RuntimeException('Owner password update could not be saved.');
+            }
+            if (!$db->commit()) {
+                throw new RuntimeException('Owner profile update could not be committed.');
+            }
+        } catch (Throwable $e) {
+            if ($db->getConnection()->inTransaction()) {
+                $db->rollBack();
+            }
+            if (isset($photoUpload['name'])) {
+                deleteStoredImageUpload($photoUpload['name']);
+            }
+            error_log('BHMSS owner profile update failed: ' . $e->getMessage());
+            showMessage('Profile could not be updated. Please try again.', 'danger');
+            redirect(BASE_URL . '/index.php?page=owner/profile');
+        }
+        if (isset($photoUpload['name']) && !empty($owner['photo'])) {
+            deleteStoredImageUpload($owner['photo']);
+        }
+        showMessage('Profile updated successfully.', 'success');
         logActivity($_SESSION['user_id'], 'update_profile', 'Updated profile');
         
         redirect(BASE_URL . '/index.php?page=owner/profile');
@@ -1727,63 +1945,7 @@ switch ($page) {
         break;
         
     case 'login':
-        // Handle login form submission
-        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            // Check rate limiting
-            $rateLimit = isRateLimited('login');
-            if ($rateLimit['limited']) {
-                showMessage('Too many login attempts. Please try again later.', 'danger');
-                redirect(BASE_URL . '/index.php?page=auth/login');
-            }
-            
-            $email = sanitize($_POST['email'] ?? '');
-            $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
-            
-            if (!validateCSRFToken($_POST['csrf_token'] ?? '')) {
-                showMessage('Invalid security token', 'danger');
-                redirect(BASE_URL . '/index.php?page=auth/login');
-            }
-            
-            // Validate email format
-            if (!validateEmail($email)) {
-                showMessage('Invalid email format', 'danger');
-                redirect(BASE_URL . '/index.php?page=auth/login');
-            }
-            
-            $userModel = new User();
-            $user = $userModel->verifyPassword($email, $password);
-            
-            if ($user && $user['status'] === 'active') {
-                // Regenerate session ID to prevent session fixation
-                session_regenerate_id(true);
-                
-                $_SESSION['user_id'] = $user['id'];
-                $_SESSION['user_role'] = $user['role'];
-                $_SESSION['user_email'] = $user['email'];
-                $_SESSION['login_time'] = time();
-                $_SESSION['last_activity'] = time();
-                
-                // Clear any rate limit on successful login
-                clearRateLimit('login');
-                
-                logActivity($user['id'], 'login', 'User logged in');
-                
-                if ($user['role'] === 'admin') {
-                    redirect(BASE_URL . '/admin/dashboard');
-                } elseif ($user['role'] === 'owner') {
-                    redirect(BASE_URL . '/owner/dashboard');
-                } elseif ($user['role'] === 'student') {
-                    redirect(BASE_URL . '/student/dashboard');
-                }
-            } else {
-                // Record failed attempt
-                recordFailedAttempt('login');
-                showMessage('Invalid email or password', 'danger');
-                redirect(BASE_URL . '/index.php?page=auth/login');
-            }
-        } else {
-            redirect(BASE_URL . '/index.php?page=auth/login');
-        }
+        (new AuthController())->handleLogin();
         break;
         
     case 'register':
@@ -1936,9 +2098,17 @@ switch ($page) {
                 showMessage('Email already registered', 'danger');
                 redirect(BASE_URL . '/index.php?page=auth/register-owner');
             }
-            
-            $db->beginTransaction();
+
+            $permitUpload = storePrivateBusinessPermitImage($_FILES['business_permit'] ?? null);
+            if (isset($permitUpload['error'])) {
+                showMessage($permitUpload['error'], 'danger');
+                redirect(BASE_URL . '/index.php?page=auth/register-owner');
+            }
+            $permitName = $permitUpload['name'];
+            $registrationCommitted = false;
+
             try {
+                $db->beginTransaction();
                 $userId = $userModel->create($data);
                 if (!$userId) {
                     throw new RuntimeException('Owner account could not be created.');
@@ -1949,7 +2119,8 @@ switch ($page) {
                     'first_name' => sanitize($_POST['first_name'] ?? ''),
                     'last_name' => sanitize($_POST['last_name'] ?? ''),
                     'phone' => sanitize($_POST['phone'] ?? ''),
-                    'address' => sanitize($_POST['address'] ?? '')
+                    'address' => sanitize($_POST['address'] ?? ''),
+                    'business_permit' => $permitName
                 ];
                 
                 $ownerId = $ownerModel->create($ownerData);
@@ -1971,12 +2142,16 @@ switch ($page) {
                     throw new RuntimeException('Boarding house could not be created.');
                 }
                 $db->commit();
+                $registrationCommitted = true;
                 logActivity($userId, 'register', 'Owner registered');
                 showMessage('Registration submitted! Your account requires admin approval.', 'success');
                 redirect(BASE_URL . '/index.php?page=auth/login');
             } catch (Throwable $e) {
                 if ($db->getConnection()->inTransaction()) {
                     $db->rollBack();
+                }
+                if (!$registrationCommitted) {
+                    deletePrivateBusinessPermitImage($permitName);
                 }
                 error_log('BHMSS owner registration failed: ' . $e->getMessage());
                 showMessage('Registration failed. Please try again.', 'danger');
@@ -2004,6 +2179,36 @@ switch ($page) {
         showMessage('You have been logged out', 'info');
         redirect(BASE_URL . '/index.php?page=auth/login');
         break;
+
+    case 'business-permit':
+        if (!$isLoggedIn || $userRole !== 'admin') {
+            http_response_code(403);
+            exit;
+        }
+
+        $permitOwnerId = filter_var($_GET['owner_id'] ?? null, FILTER_VALIDATE_INT);
+        $permitOwner = $permitOwnerId ? (new Owner())->getById($permitOwnerId) : null;
+        $permitName = (string)($permitOwner['business_permit'] ?? '');
+        $permitPath = resolvePrivateBusinessPermitPath($permitName);
+        if (!$permitOwner || $permitPath === null) {
+            http_response_code(404);
+            exit;
+        }
+
+        $permitMime = (new finfo(FILEINFO_MIME_TYPE))->file($permitPath);
+        $permitMimeTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+        if (!in_array($permitMime, $permitMimeTypes, true)) {
+            http_response_code(404);
+            exit;
+        }
+        header('Content-Type: ' . $permitMime);
+        header('Content-Length: ' . filesize($permitPath));
+        header('Content-Disposition: inline; filename="business-permit-' . (int)$permitOwnerId . '.' . pathinfo($permitName, PATHINFO_EXTENSION) . '"');
+        header('Cache-Control: private, no-store');
+        header('X-Content-Type-Options: nosniff');
+        header("Content-Security-Policy: sandbox; default-src 'none'");
+        readfile($permitPath);
+        exit;
 
     case 'storage-image':
         $relativePath = is_string($_GET['path'] ?? null) ? $_GET['path'] : '';

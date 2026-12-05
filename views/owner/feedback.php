@@ -3,7 +3,7 @@
 <div class="row mb-4">
     <div class="col-12">
         <h4 class="font-heading">Feedback</h4>
-        <p class="text-muted">View and manage feedback from tenants</p>
+        <p class="text-muted">View anonymous feedback from tenants</p>
     </div>
 </div>
 
@@ -28,7 +28,7 @@
             <table class="table table-hover">
                 <thead>
                     <tr>
-                        <th>Student</th>
+                        <th>Submitted by</th>
                         <th>Rating</th>
                         <th>Comment</th>
                         <th>Date</th>
@@ -37,7 +37,7 @@
                 <tbody>
                     <?php foreach ($feedbacks as $feedback): ?>
                     <tr>
-                        <td><?php echo htmlspecialchars(trim(($feedback['first_name'] ?? '') . ' ' . ($feedback['last_name'] ?? ''))); ?></td>
+                        <td>Anonymous</td>
                         <td>
                             <?php for ($i = 1; $i <= 5; $i++): ?>
                             <i class="bi bi-star<?php echo $i <= ($feedback['rating'] ?? 0) ? '-fill' : ''; ?> text-warning"></i>

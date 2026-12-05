@@ -9,14 +9,24 @@ USE bhmss;
 CREATE TABLE users (
     id INT PRIMARY KEY AUTO_INCREMENT,
     role ENUM('student', 'owner', 'admin') NOT NULL,
+    account_code VARCHAR(20) NOT NULL,
     email VARCHAR(100) UNIQUE NOT NULL,
     password VARCHAR(255) NOT NULL,
     status ENUM('active', 'inactive', 'pending', 'rejected') DEFAULT 'pending',
+    failed_login_attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    login_locked_until DATETIME NULL,
+    login_lockout_level TINYINT UNSIGNED NOT NULL DEFAULT 0,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_users_account_code (account_code),
     INDEX idx_email (email),
     INDEX idx_role (role),
     INDEX idx_status (status)
+) ENGINE=InnoDB;
+
+CREATE TABLE account_sequences (
+    role ENUM('student', 'owner', 'admin') PRIMARY KEY,
+    last_value INT UNSIGNED NOT NULL DEFAULT 0
 ) ENGINE=InnoDB;
 
 -- Short-lived, one-time codes for password recovery.
@@ -67,6 +77,7 @@ CREATE TABLE owners (
     phone VARCHAR(20),
     address TEXT,
     photo VARCHAR(255),
+    business_permit VARCHAR(255),
     gender ENUM('male', 'female', 'other') DEFAULT 'other',
     date_of_birth DATE,
     id_card_number VARCHAR(50),
@@ -124,6 +135,7 @@ CREATE TABLE rooms (
     price DECIMAL(10,2) NOT NULL,
     is_available TINYINT(1) DEFAULT 1,
     amenities JSON,
+    images JSON,
     description TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -369,7 +381,7 @@ INSERT INTO settings (setting_key, setting_value, setting_type, description) VAL
 ('default_rental_double', '2500', 'integer', 'Default double room rental'),
 ('default_rental_triple', '3500', 'integer', 'Default triple room rental'),
 ('session_lifetime', '3600', 'integer', 'Session inactivity lifetime in seconds'),
-('max_login_attempts', '5', 'integer', 'Maximum login failures before lockout'),
+('max_login_attempts', '3', 'integer', 'Maximum login failures before lockout'),
 ('lockout_duration', '900', 'integer', 'Login lockout duration in seconds'),
 ('password_min_length', '8', 'integer', 'Minimum password length'),
 ('currency', 'PHP', 'string', 'Currency code'),
@@ -379,16 +391,16 @@ INSERT INTO settings (setting_key, setting_value, setting_type, description) VAL
 
 -- Insert admin user (password: password)
 -- Default admin credentials: admin@bhmss.com / password
-INSERT INTO users (id, role, email, password, status) VALUES
-(1, 'admin', 'admin@bhmss.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'active');
+INSERT INTO users (id, role, account_code, email, password, status) VALUES
+(1, 'admin', 'ADMIN01', 'admin@bhmss.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'active');
 
 -- Insert admin profile
 INSERT INTO owners (id, user_id, first_name, last_name, phone, address) VALUES
 (1, 1, 'System', 'Administrator', '09123456789', 'Pangasinan State University Asingan Campus');
 
 -- Sample student user for testing (password: password)
-INSERT INTO users (role, email, password, status) VALUES
-('student', 'student@bhmss.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'active');
+INSERT INTO users (role, account_code, email, password, status) VALUES
+('student', 'SB00001', 'student@bhmss.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'active');
 
 INSERT INTO students (user_id, student_id, first_name, last_name, middle_name, phone, address, course, year_level) VALUES
 (2, '2024-0001', 'Juan', 'Dela Cruz', 'M.', '09123456780', 'Asingan, Pangasinan', 'BSIT', 3);
@@ -396,8 +408,13 @@ INSERT INTO students (user_id, student_id, first_name, last_name, middle_name, p
 -- Sample boarding house owner for testing (password: password)
 -- IMPORTANT: owner@bhmss.com is specifically for Santos Boarding House
 -- Each new boarding house must have its own unique email and password
-INSERT INTO users (id, role, email, password, status) VALUES
-(3, 'owner', 'owner@bhmss.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'active');
+INSERT INTO users (id, role, account_code, email, password, status) VALUES
+(3, 'owner', 'LL00001', 'owner@bhmss.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'active');
+
+INSERT INTO account_sequences (role, last_value) VALUES
+('student', 1),
+('owner', 1),
+('admin', 1);
 
 INSERT INTO owners (id, user_id, first_name, last_name, phone, address) VALUES
 (2, 3, 'Maria', 'Santos', '09123456781', 'Asingan, Pangasinan');

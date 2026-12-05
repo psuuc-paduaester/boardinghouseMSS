@@ -14,6 +14,18 @@
                 <?php if (!empty($boarding_house['description'])): ?>
                 <p><?php echo nl2br(escape($boarding_house['description'])); ?></p>
                 <?php endif; ?>
+                <?php if (!empty($boarding_house['images'])): ?>
+                <h5 class="mt-4">Boarding-house photos</h5>
+                <div class="row g-2">
+                    <?php foreach ($boarding_house['images'] as $houseImage): ?>
+                    <div class="col-6 col-md-4">
+                        <a href="<?php echo escape(imageStorageUrl((string)$houseImage)); ?>" target="_blank" rel="noopener noreferrer">
+                            <img src="<?php echo escape(imageStorageUrl((string)$houseImage)); ?>" alt="<?php echo escape($boarding_house['name']); ?> photo" class="img-fluid rounded" style="width:100%;height:130px;object-fit:cover">
+                        </a>
+                    </div>
+                    <?php endforeach; ?>
+                </div>
+                <?php endif; ?>
                 <?php if (!empty($boarding_house['amenities']) && is_array($boarding_house['amenities'])): ?>
                 <h5 class="mt-4">Amenities</h5>
                 <div class="d-flex flex-wrap gap-2">
@@ -79,6 +91,50 @@
     </div>
 </div>
 
+<?php if (!empty($rooms)): ?>
+<div class="card mt-4">
+    <div class="card-header bg-white">
+        <h4 class="mb-0">Available Rooms</h4>
+    </div>
+    <div class="card-body">
+        <div class="row g-3">
+            <?php foreach ($rooms as $room): ?>
+            <div class="col-md-6">
+                <article class="card h-100">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                            <div>
+                                <h5 class="mb-1">Room <?php echo escape($room['room_number']); ?></h5>
+                                <div class="text-muted"><?php echo escape(ucfirst($room['room_type'])); ?> · Floor <?php echo (int)$room['floor']; ?></div>
+                            </div>
+                            <span class="badge bg-success">Available</span>
+                        </div>
+                        <p class="mb-2"><strong><?php echo formatCurrency($room['price']); ?></strong> / month · Capacity <?php echo (int)$room['capacity']; ?></p>
+                        <?php if (!empty($room['description'])): ?>
+                        <p class="small text-muted"><?php echo nl2br(escape($room['description'])); ?></p>
+                        <?php endif; ?>
+                        <?php if (!empty($room['images'])): ?>
+                        <div class="row g-2">
+                            <?php foreach ($room['images'] as $roomImage): ?>
+                            <div class="col-4">
+                                <a href="<?php echo escape(imageStorageUrl((string)$roomImage)); ?>" target="_blank" rel="noopener noreferrer">
+                                    <img src="<?php echo escape(imageStorageUrl((string)$roomImage)); ?>" alt="Room <?php echo escape($room['room_number']); ?> photo" class="img-fluid rounded" style="width:100%;height:100px;object-fit:cover">
+                                </a>
+                            </div>
+                            <?php endforeach; ?>
+                        </div>
+                        <?php else: ?>
+                        <p class="small text-muted mb-0">No room photos available.</p>
+                        <?php endif; ?>
+                    </div>
+                </article>
+            </div>
+            <?php endforeach; ?>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
+
 <?php if (is_numeric($boarding_house['latitude'] ?? null) && is_numeric($boarding_house['longitude'] ?? null)
     && abs((float)$boarding_house['latitude']) <= 90 && abs((float)$boarding_house['longitude']) <= 180): ?>
 <div class="card mt-4">
@@ -107,9 +163,9 @@
     }
     const point = [<?php echo (float)$boarding_house['latitude']; ?>, <?php echo (float)$boarding_house['longitude']; ?>];
     const map = L.map(mapElement, { scrollWheelZoom: false }).setView(point, 16);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
         maxZoom: 19,
-        attribution: '&copy; OpenStreetMap contributors'
+        attribution: 'Tiles &copy; Esri'
     }).addTo(map);
     const marker = L.marker(point).addTo(map);
     const popup = document.createElement('strong');

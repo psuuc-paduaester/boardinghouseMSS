@@ -91,13 +91,15 @@
                     </div>
                     
                     <div class="mb-3">
-                        <label class="form-label">Max Login Attempts</label>
-                        <input type="number" name="max_login_attempts" class="form-control" min="3" max="20" value="<?php echo (int)getSystemSetting('max_login_attempts', MAX_LOGIN_ATTEMPTS); ?>" required>
+                        <label class="form-label">Failed Login Limit</label>
+                        <input type="text" class="form-control" value="3 attempts per account" readonly aria-describedby="loginAttemptHelp">
+                        <div id="loginAttemptHelp" class="form-text">The limit is fixed for each account. Other users, including those sharing your network, are not affected.</div>
                     </div>
                     
                     <div class="mb-3">
-                        <label class="form-label">Lockout Duration (seconds)</label>
-                        <input type="number" name="lockout_duration" class="form-control" min="60" max="86400" value="<?php echo (int)getSystemSetting('lockout_duration', LOCKOUT_DURATION); ?>" required>
+                        <label class="form-label">Lockout Schedule</label>
+                        <input type="text" class="form-control" value="10, 20, 30, 40, then 50 seconds" readonly aria-describedby="lockoutScheduleHelp">
+                        <div id="lockoutScheduleHelp" class="form-text">Each group of 3 failed attempts increases the lockout by 10 seconds, up to 50 seconds. A successful login resets the sequence.</div>
                     </div>
                     
                     <div class="mb-3">

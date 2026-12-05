@@ -99,10 +99,7 @@ BHMSS/
 │   ├── config.php               # Main configuration
 │   └── database.php             # Database connection class
 ├── controllers/
-│   ├── AdminController.php      # Admin operations
-│   ├── AuthController.php       # Authentication
-│   ├── OwnerController.php      # Owner operations
-│   └── StudentController.php    # Student operations
+│   └── AuthController.php       # Login request handling
 ├── database/
 │   └── schema.sql               # Complete database schema
 ├── includes/
@@ -220,6 +217,7 @@ CREATE TABLE owners (
     phone VARCHAR(20),
     address TEXT,
     photo VARCHAR(255),
+    business_permit VARCHAR(255),
     gender ENUM('male', 'female', 'other') DEFAULT 'other',
     date_of_birth DATE,
     id_card_number VARCHAR(50),
@@ -270,10 +268,13 @@ CREATE TABLE rooms (
     price DECIMAL(10,2) NOT NULL,
     is_available TINYINT(1) DEFAULT 1,
     amenities JSON,
+    images JSON,
     description TEXT,
     FOREIGN KEY (boarding_house_id) REFERENCES boarding_houses(id) ON DELETE CASCADE
 );
 ```
+
+Room `images` stores the stored-image references for a room gallery. New rooms must have at least one validated photo. Owner business permits are stored privately and are only served to administrators for review.
 
 ### Reservations Table
 ```sql
@@ -341,6 +342,7 @@ CREATE TABLE feedback (
     FOREIGN KEY (boarding_house_id) REFERENCES boarding_houses(id) ON DELETE CASCADE
 );
 ```
+Feedback records retain `student_id` for moderation and ownership checks. Owner-facing feedback queries must select only rating, comment, and submission date; the administrator-only feedback route is the only view that joins student identity.
 
 ### Notifications Table
 ```sql
@@ -474,10 +476,13 @@ define('DEFAULT_RENTAL_TRIPLE', 3500);
 ### Security Settings
 ```php
 define('PASSWORD_MIN_LENGTH', 8);
-define('MAX_LOGIN_ATTEMPTS', 5);
-define('LOCKOUT_DURATION', 900);  // seconds (15 minutes)
+define('MAX_LOGIN_ATTEMPTS', 3);
+define('LOGIN_LOCKOUT_STEP_SECONDS', 10);
+define('LOGIN_LOCKOUT_MAX_SECONDS', 50);
+define('LOCKOUT_DURATION', 900);  // seconds for general rate limits
 define('SESSION_LIFETIME', 3600);  // seconds (1 hour)
 ```
+Login lockouts are per account. Every three consecutive failed password attempts trigger a lockout that increases by 10 seconds per lockout, up to 50 seconds; successful login resets the escalation.
 
 ### File Upload Settings
 ```php
@@ -1219,8 +1224,8 @@ Use these accounts for testing:
 1. Create database in MySQL
 2. Import `database/schema.sql` into a newly created, empty database. The schema does not drop an existing database; imports into a database with existing BHMSS tables will fail rather than overwrite data.
 3. Configure database access using `BHMSS_DB_HOST`, `BHMSS_DB_NAME`, `BHMSS_DB_USER`, and `BHMSS_DB_PASS` environment variables. Set `BHMSS_BASE_URL` when the detected host/script path is not the public URL.
-   For an existing installation, back up the database and run `database/migrations/20261204_finalize_runtime_fields.sql` (if not previously applied), `database/migrations/20261204_live_change_detection.sql`, and each applicable, unapplied migration once. Payment-related migrations include `20261204_payment_review_and_cancellation.sql`, `20261204_payment_penalties.sql`, `20261204_admin_owner_billing.sql`, `20261205_accounts_reservations_payments.sql`, `20261205_admin_bills.sql`, `20261205_owner_payment_confirmation.sql`, and `20261205_payment_proof_amount.sql`; password recovery uses `20261205_password_reset_tokens.sql`. Do not reapply migrations that already ran; some contain non-repeatable `ALTER TABLE` statements. The live-change migration installs database triggers that increment a shared version marker, allowing signed-in pages to detect writes from any user and safely refresh. New installations should run the live-change migration after importing the schema as well.
-   The PHP process also needs write access to `storage/payment_documents/`; keep that directory private (direct HTTP access is denied) and do not make it world-writable.
+   For an existing installation, back up the database and run `database/migrations/20261204_finalize_runtime_fields.sql` (if not previously applied), `database/migrations/20261204_live_change_detection.sql`, and each applicable, unapplied migration once. Payment-related migrations include `20261204_payment_review_and_cancellation.sql`, `20261204_payment_penalties.sql`, `20261204_admin_owner_billing.sql`, `20261205_accounts_reservations_payments.sql`, `20261205_admin_bills.sql`, `20261205_owner_payment_confirmation.sql`, and `20261205_payment_proof_amount.sql`; password recovery uses `20261205_password_reset_tokens.sql`; per-account login lockout uses `20261205_per_user_login_lockout.sql`, followed by `20261205_progressive_login_lockouts.sql`; private owner permits and room photo galleries use `20261205_business_permit_and_room_images.sql`. Do not reapply migrations that already ran; some contain non-repeatable `ALTER TABLE` statements. The live-change migration installs database triggers that increment a shared version marker, allowing signed-in pages to detect writes from any user and safely refresh. New installations should run the live-change migration after importing the schema as well.
+   The PHP process also needs write access to `storage/payment_documents/` and `storage/business_permits/`; keep these directories private (direct HTTP access is denied) and do not make them world-writable. Room and property photos are served through the application; do not expose the `storage/` directory directly.
 
 ### Step 4: Update Configuration
 Set environment variables in the web-server/PHP configuration (do not commit credentials). Error display is disabled by default; review the PHP error log after deployment.

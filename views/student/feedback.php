@@ -4,6 +4,9 @@
     <div class="col-12">
         <h4 class="font-heading">Feedback</h4>
         <p class="text-muted">Submit feedback about your boarding house experience</p>
+        <div class="alert alert-info" role="note">
+            Your name is hidden from boarding house owners and other users. Only administrators can see who submitted feedback.
+        </div>
     </div>
 </div>
 

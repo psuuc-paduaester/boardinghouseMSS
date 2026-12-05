@@ -113,6 +113,7 @@ class BoardingHouse {
      */
     public function getAll($filters = [], $limit = '', $offset = '') {
         $sql = "SELECT bh.*, o.first_name as owner_first_name, o.last_name as owner_last_name,
+                o.business_permit as owner_business_permit,
                 o.phone as owner_phone, u.email as owner_email,
                 (SELECT COUNT(*) FROM {$this->roomTable} WHERE boarding_house_id = bh.id) as room_count,
                 (SELECT COUNT(*) FROM reservations res

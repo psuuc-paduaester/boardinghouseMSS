@@ -4,6 +4,9 @@
     <div class="col-12">
         <h4 class="font-heading">Feedback Management</h4>
         <p class="text-muted">View and manage user feedback</p>
+        <div class="alert alert-info" role="note">
+            Submitter identities are visible only in this administrator view.
+        </div>
     </div>
 </div>
 

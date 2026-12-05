@@ -58,7 +58,7 @@
                 <span class="position-absolute top-0 end-0 m-2">
                     <?php echo getStatusBadge($bh['accreditation_status']); ?>
                 </span>
-                <?php if ($bh['distance_from_campus'] <= 2): ?>
+                <?php if (is_numeric($bh['distance_from_campus'] ?? null) && (float)$bh['distance_from_campus'] <= 2): ?>
                 <span class="position-absolute bottom-0 start-0 m-2 badge bg-success">
                     <i class="bi bi-geo-alt me-1"></i><?php echo number_format($bh['distance_from_campus'], 1); ?> km
                 </span>
@@ -144,11 +144,13 @@
     ?>;
     const campus = [<?php echo (float)getSystemSetting('campus_lat', CAMPUS_LAT); ?>, <?php echo (float)getSystemSetting('campus_lng', CAMPUS_LNG); ?>];
     const map = L.map(mapElement, { scrollWheelZoom: false }).setView(campus, 13);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
         maxZoom: 19,
-        attribution: '&copy; OpenStreetMap contributors'
+        attribution: 'Tiles &copy; Esri'
     }).addTo(map);
-    const markers = [L.marker(campus).addTo(map).bindPopup('Campus')];
+    L.marker(campus).addTo(map).bindPopup(
+        <?php echo json_encode((string)getSystemSetting('campus_name', CAMPUS_NAME), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>
+    );
 
     locations.forEach((location) => {
         const popup = document.createElement('span');
@@ -165,10 +167,7 @@
         link.textContent = ' View details';
         popup.appendChild(document.createElement('br'));
         popup.appendChild(link);
-        markers.push(L.marker([location.lat, location.lng]).addTo(map).bindPopup(popup));
+        L.marker([location.lat, location.lng]).addTo(map).bindPopup(popup);
     });
-    if (markers.length > 1) {
-        map.fitBounds(L.featureGroup(markers).getBounds().pad(0.15), { maxZoom: 14 });
-    }
 })();
 </script>

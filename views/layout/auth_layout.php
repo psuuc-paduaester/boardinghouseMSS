@@ -23,8 +23,9 @@
             background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);
             min-height: 100vh;
             display: flex;
-            align-items: center;
+            align-items: safe center;
             justify-content: center;
+            overflow-y: auto;
         }
         
         h1, h2, h3, h4, h5, h6, .font-heading {
@@ -125,6 +126,7 @@
             .app-flash-toast { animation: none; transition: none; }
         }
     </style>
+    <link rel="stylesheet" href="<?php echo BASE_URL; ?>/assets/css/forms.css">
 </head>
 <body>
     <div class="container">

@@ -1,3 +1,23 @@
+<?php
+$editHouseLatitude = $boarding_house['latitude'] ?? '';
+$editHouseLongitude = $boarding_house['longitude'] ?? '';
+$savedLocation = null;
+
+if (is_numeric($editHouseLatitude) && is_numeric($editHouseLongitude)) {
+    $latitude = (float)$editHouseLatitude;
+    $longitude = (float)$editHouseLongitude;
+    if (abs($latitude) > 90 && abs($longitude) <= 90) {
+        [$latitude, $longitude] = [$longitude, $latitude];
+    }
+    if (abs($latitude) <= 90 && is_finite($longitude)) {
+        $longitude = fmod($longitude + 180, 360);
+        if ($longitude < 0) $longitude += 360;
+        $savedLocation = [$latitude, $longitude - 180];
+        $editHouseLatitude = $savedLocation[0];
+        $editHouseLongitude = $savedLocation[1];
+    }
+}
+?>
 <?php echo displayMessage(); ?>
 
 <div class="row mb-4">
@@ -47,14 +67,27 @@
                 <p><strong>Contact Phone:</strong> <?php echo htmlspecialchars($boarding_house['contact_phone'] ?? 'Not specified'); ?></p>
             </div>
         </div>
-        <?php if (is_numeric($boarding_house['latitude'] ?? null) && is_numeric($boarding_house['longitude'] ?? null)): ?>
+        <?php if (!empty($boarding_house['images'])): ?>
+        <hr>
+        <h6 class="mb-3">Property photos</h6>
+        <div class="row g-2">
+            <?php foreach ($boarding_house['images'] as $houseImage): ?>
+            <div class="col-6 col-md-3">
+                <a href="<?php echo escape(imageStorageUrl((string)$houseImage)); ?>" target="_blank" rel="noopener noreferrer">
+                    <img src="<?php echo escape(imageStorageUrl((string)$houseImage)); ?>" alt="<?php echo escape($boarding_house['name']); ?> property photo" class="img-fluid rounded" style="width:100%;height:110px;object-fit:cover">
+                </a>
+            </div>
+            <?php endforeach; ?>
+        </div>
+        <?php endif; ?>
+        <?php if ($savedLocation !== null): ?>
         <hr>
         <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
             <div>
                 <h6 class="mb-1"><i class="bi bi-geo-alt me-1"></i>Registered location</h6>
                 <small class="text-muted">Your saved map pin is shown to students browsing houses.</small>
             </div>
-            <a class="btn btn-sm btn-outline-primary flex-shrink-0" target="_blank" rel="noopener noreferrer" href="https://www.openstreetmap.org/?mlat=<?php echo rawurlencode((string)$boarding_house['latitude']); ?>&amp;mlon=<?php echo rawurlencode((string)$boarding_house['longitude']); ?>#map=17/<?php echo rawurlencode((string)$boarding_house['latitude']); ?>/<?php echo rawurlencode((string)$boarding_house['longitude']); ?>">
+            <a class="btn btn-sm btn-outline-primary flex-shrink-0" target="_blank" rel="noopener noreferrer" href="https://www.openstreetmap.org/?mlat=<?php echo rawurlencode((string)$savedLocation[0]); ?>&amp;mlon=<?php echo rawurlencode((string)$savedLocation[1]); ?>#map=17/<?php echo rawurlencode((string)$savedLocation[0]); ?>/<?php echo rawurlencode((string)$savedLocation[1]); ?>">
                 <i class="bi bi-box-arrow-up-right me-1"></i>Open map
             </a>
         </div>
@@ -110,6 +143,7 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">
+                    <h6 class="text-uppercase text-muted small fw-semibold border-bottom pb-2 mb-3">Property details</h6>
                     <div class="row">
                         <div class="col-md-6 mb-3">
                             <label class="form-label">Boarding House Name</label>
@@ -125,6 +159,7 @@
                         <textarea class="form-control" name="address" rows="2" required placeholder="Complete address"></textarea>
                     </div>
                     <?php $campusLatitude = (float)getSystemSetting('campus_lat', CAMPUS_LAT); $campusLongitude = (float)getSystemSetting('campus_lng', CAMPUS_LNG); ?>
+                    <h6 class="text-uppercase text-muted small fw-semibold border-bottom pb-2 mb-3">Location</h6>
                     <div class="mb-3">
                         <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
                             <div><label class="form-label fw-semibold mb-1">Pin your boarding-house location</label><div class="small text-muted">Click the map or drag the marker to the exact property location.</div></div>
@@ -136,12 +171,18 @@
                         <div class="form-text house-location-readout" aria-live="polite">No map location selected yet.</div>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label">Description</label>
-                        <textarea class="form-control" name="description" rows="3" placeholder="Describe your boarding house"></textarea>
+                        <label class="form-label" for="registerHouseDescription">Description</label>
+                        <textarea class="form-control" id="registerHouseDescription" name="description" rows="3" placeholder="Describe your boarding house"></textarea>
                     </div>
+                    <h6 class="text-uppercase text-muted small fw-semibold border-bottom pb-2 mb-3">Property photos</h6>
                     <div class="row">
-                        <div class="col-md-4 mb-3"><label class="form-label">Property images</label><input class="form-control" type="file" name="house_images[]" accept="image/jpeg,image/png,image/gif,image/webp" multiple></div>
+                        <div class="col-md-8 mb-3">
+                            <label class="form-label" for="registerHouseImages">Property photos</label>
+                            <input class="form-control" type="file" id="registerHouseImages" name="house_images[]" accept="image/jpeg,image/png,image/gif,image/webp" multiple>
+                            <div class="form-text">Optional. Add up to 10 JPEG, PNG, GIF, or WebP images (maximum 5 MB each).</div>
+                        </div>
                     </div>
+                    <h6 class="text-uppercase text-muted small fw-semibold border-bottom pb-2 mb-3">Rental prices</h6>
                     <div class="row">
                         <div class="col-md-4 mb-3">
                             <label class="form-label">Single Room Price (PHP)</label>
@@ -156,6 +197,7 @@
                             <input type="number" class="form-control" name="rental_triple" min="0.01" step="0.01" value="<?php echo escape(getSystemSetting('default_rental_triple', DEFAULT_RENTAL_TRIPLE)); ?>" required>
                         </div>
                     </div>
+                    <h6 class="text-uppercase text-muted small fw-semibold border-bottom pb-2 mb-3">Contact information</h6>
                     <div class="row">
                         <div class="col-md-6 mb-3">
                             <label class="form-label">Contact Person</label>
@@ -178,17 +220,18 @@
 
 <!-- Edit Boarding House Modal -->
 <?php if ($boarding_house): ?>
-<div class="modal fade" id="editBhModal" tabindex="-1">
-    <div class="modal-dialog modal-lg">
+<div class="modal fade" id="editBhModal" tabindex="-1" aria-labelledby="editBhModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
         <div class="modal-content">
             <form method="POST" enctype="multipart/form-data" action="<?php echo BASE_URL; ?>/index.php?page=owner/boarding-house">
                 <input type="hidden" name="form_action" value="save_boarding_house">
                 <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
                 <div class="modal-header">
-                    <h5 class="modal-title">Edit Boarding House</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    <h5 class="modal-title" id="editBhModalTitle">Edit Boarding House</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
+                    <h6 class="text-uppercase text-muted small fw-semibold border-bottom pb-2 mb-3">Property details</h6>
                     <div class="row">
                         <div class="col-md-6 mb-3">
                             <label class="form-label">Boarding House Name</label>
@@ -203,26 +246,51 @@
                         <label class="form-label">Full Address</label>
                         <textarea class="form-control" name="address" rows="2" required><?php echo htmlspecialchars($boarding_house['address'] ?? ''); ?></textarea>
                     </div>
+                    <h6 class="text-uppercase text-muted small fw-semibold border-bottom pb-2 mb-3">Location</h6>
                     <div class="mb-3">
                         <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
                             <div><label class="form-label fw-semibold mb-1">Pin your boarding-house location</label><div class="small text-muted">Click the map or drag the marker to update the property location.</div></div>
                             <button type="button" class="btn btn-sm btn-outline-secondary locate-house-button" data-map="editHouseMap"><i class="bi bi-crosshair me-1"></i>Use my location</button>
                         </div>
                         <div id="editHouseMap" class="house-location-picker rounded border" role="application" aria-label="Update boarding-house location on the map" style="height: 300px; background: #eef2f6;"></div>
-                        <input type="hidden" name="latitude" value="<?php echo escape($boarding_house['latitude'] ?? ''); ?>">
-                        <input type="hidden" name="longitude" value="<?php echo escape($boarding_house['longitude'] ?? ''); ?>">
+                        <div class="row g-2">
+                            <div class="col-sm-6">
+                                <label class="form-label" for="editHouseLatitude">Latitude (-90 to 90)</label>
+                                <input class="form-control" type="number" id="editHouseLatitude" name="latitude" min="-90" max="90" step="any" value="<?php echo escape($editHouseLatitude); ?>" required>
+                            </div>
+                            <div class="col-sm-6">
+                                <label class="form-label" for="editHouseLongitude">Longitude</label>
+                                <input class="form-control" type="number" id="editHouseLongitude" name="longitude" step="any" value="<?php echo escape($editHouseLongitude); ?>" required>
+                            </div>
+                        </div>
+                        <div class="form-text">Enter decimal degrees. Latitude must be -90 to 90; longitudes outside -180 to 180 are wrapped to the equivalent map coordinate. Negative, positive, and zero values are accepted.</div>
                         <div class="form-text house-location-readout" aria-live="polite">Location coordinates will appear here.</div>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label">Description</label>
-                        <textarea class="form-control" name="description" rows="3"><?php echo htmlspecialchars($boarding_house['description'] ?? ''); ?></textarea>
+                        <label class="form-label" for="editHouseDescription">Description</label>
+                        <textarea class="form-control" id="editHouseDescription" name="description" rows="3"><?php echo htmlspecialchars($boarding_house['description'] ?? ''); ?></textarea>
                     </div>
-                    <?php foreach (($boarding_house['images'] ?? []) as $houseImage): ?>
-                    <img src="<?php echo escape(imageStorageUrl((string)$houseImage)); ?>" alt="Boarding house photo" class="rounded me-2 mb-2" style="width:100px;height:80px;object-fit:cover">
-                    <?php endforeach; ?>
-                    <div class="row">
-                        <div class="col-md-4 mb-3"><label class="form-label">Add property images</label><input class="form-control" type="file" name="house_images[]" accept="image/jpeg,image/png,image/gif,image/webp" multiple></div>
+                    <h6 class="text-uppercase text-muted small fw-semibold border-bottom pb-2 mb-3">Property photos</h6>
+                    <div class="mb-3">
+                        <label class="form-label">Current property photos</label>
+                        <?php if (!empty($boarding_house['images'])): ?>
+                        <div class="row g-2 mb-2">
+                            <?php foreach ($boarding_house['images'] as $houseImage): ?>
+                            <div class="col-4 col-md-2">
+                                <a href="<?php echo escape(imageStorageUrl((string)$houseImage)); ?>" target="_blank" rel="noopener noreferrer">
+                                    <img src="<?php echo escape(imageStorageUrl((string)$houseImage)); ?>" alt="Current boarding-house photo" class="img-fluid rounded" style="width:100%;height:70px;object-fit:cover">
+                                </a>
+                            </div>
+                            <?php endforeach; ?>
+                        </div>
+                        <?php else: ?>
+                        <div class="form-text mb-2">No property photos have been uploaded.</div>
+                        <?php endif; ?>
+                        <label class="form-label" for="editHouseImages">Add property photos</label>
+                        <input class="form-control" type="file" id="editHouseImages" name="house_images[]" accept="image/jpeg,image/png,image/gif,image/webp" multiple>
+                        <div class="form-text">New photos are added to the current gallery. Upload up to 10 images, maximum 5 MB each.</div>
                     </div>
+                    <h6 class="text-uppercase text-muted small fw-semibold border-bottom pb-2 mb-3">Rental prices</h6>
                     <div class="row">
                         <div class="col-md-4 mb-3">
                             <label class="form-label">Single Room Price (PHP)</label>
@@ -237,6 +305,7 @@
                             <input type="number" class="form-control" name="rental_triple" value="<?php echo floatval($boarding_house['rental_triple'] ?? 3500); ?>" required>
                         </div>
                     </div>
+                    <h6 class="text-uppercase text-muted small fw-semibold border-bottom pb-2 mb-3">Contact information</h6>
                     <div class="row">
                         <div class="col-md-6 mb-3">
                             <label class="form-label">Contact Person</label>
@@ -263,14 +332,7 @@
 <script>
 (() => {
     const campus = [<?php echo $campusLatitude ?? (float)getSystemSetting('campus_lat', CAMPUS_LAT); ?>, <?php echo $campusLongitude ?? (float)getSystemSetting('campus_lng', CAMPUS_LNG); ?>];
-    const savedHouse = <?php
-        $savedLocation = null;
-        if (!empty($boarding_house) && is_numeric($boarding_house['latitude'] ?? null) && is_numeric($boarding_house['longitude'] ?? null)
-            && abs((float)$boarding_house['latitude']) <= 90 && abs((float)$boarding_house['longitude']) <= 180) {
-            $savedLocation = [(float)$boarding_house['latitude'], (float)$boarding_house['longitude']];
-        }
-        echo json_encode($savedLocation, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
-    ?>;
+    const savedHouse = <?php echo json_encode($savedLocation, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
     if (typeof L === 'undefined') {
         document.querySelectorAll('.house-location-picker, #ownerHouseMap').forEach((element) => {
             element.textContent = 'Map service is temporarily unavailable. Please reload and try again.';
@@ -281,30 +343,55 @@
     const maps = new Map();
     const createMap = (element, initialLocation, picker) => {
         const map = L.map(element, { scrollWheelZoom: false }).setView(initialLocation || campus, picker ? 14 : 16);
-        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
             maxZoom: 19,
-            attribution: '&copy; OpenStreetMap contributors'
+            attribution: 'Tiles &copy; Esri'
         }).addTo(map);
 
         let marker = null;
         if (picker) {
+            const campusLabel = <?php echo json_encode((string)getSystemSetting('campus_name', CAMPUS_NAME), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+            L.marker(campus, { title: campusLabel }).addTo(map).bindPopup(campusLabel);
+
             const form = element.closest('form');
             const latitudeInput = form.querySelector('input[name="latitude"]');
             const longitudeInput = form.querySelector('input[name="longitude"]');
             const readout = form.querySelector('.house-location-readout');
+            const normalizeLongitude = (value) => ((value + 180) % 360 + 360) % 360 - 180;
             const setLocation = (position) => {
-                const latitude = Number(position.lat.toFixed(7));
-                const longitude = Number(position.lng.toFixed(7));
+                let rawLatitude = Number(position.lat);
+                let rawLongitude = Number(position.lng);
+                if (!Number.isFinite(rawLatitude) || !Number.isFinite(rawLongitude)) return;
+                if (Math.abs(rawLatitude) > 90 && Math.abs(rawLongitude) <= 90) {
+                    [rawLatitude, rawLongitude] = [rawLongitude, rawLatitude];
+                }
+                if (Math.abs(rawLatitude) > 90) return;
+                const latitude = Number(rawLatitude.toFixed(7));
+                const longitude = Number(normalizeLongitude(rawLongitude).toFixed(7));
                 latitudeInput.value = latitude;
                 longitudeInput.value = longitude;
-                readout.textContent = 'Selected coordinates: ' + latitude.toFixed(6) + ', ' + longitude.toFixed(6);
+                readout.textContent = 'Latitude: ' + latitude.toFixed(6) + ', Longitude: ' + longitude.toFixed(6);
                 if (!marker) {
                     marker = L.marker([latitude, longitude], { draggable: true }).addTo(map);
                     marker.on('dragend', () => setLocation(marker.getLatLng()));
                 } else {
                     marker.setLatLng([latitude, longitude]);
                 }
+                if (Math.abs(rawLongitude - longitude) > 180) {
+                    map.setView([latitude, longitude], map.getZoom());
+                }
             };
+
+            const updateMapFromCoordinates = () => {
+                if (latitudeInput.value === '' || longitudeInput.value === '') return;
+                const latitude = Number(latitudeInput.value);
+                const longitude = Number(longitudeInput.value);
+                if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90) return;
+                setLocation({ lat: latitude, lng: longitude });
+                map.setView([latitude, normalizeLongitude(longitude)], Math.max(map.getZoom(), 14));
+            };
+            latitudeInput.addEventListener('change', updateMapFromCoordinates);
+            longitudeInput.addEventListener('change', updateMapFromCoordinates);
 
             if (initialLocation) setLocation({ lat: initialLocation[0], lng: initialLocation[1] });
             map.on('click', (event) => setLocation(event.latlng));
@@ -325,10 +412,13 @@
             modal.addEventListener('shown.bs.modal', () => {
                 if (!maps.has(element.id)) {
                     const form = element.closest('form');
-                    const lat = Number(form.querySelector('input[name="latitude"]').value);
-                    const lng = Number(form.querySelector('input[name="longitude"]').value);
-                    const hasLocation = Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
-                    createMap(element, hasLocation ? [lat, lng] : null, true);
+                    const latitudeValue = form.querySelector('input[name="latitude"]').value;
+                    const longitudeValue = form.querySelector('input[name="longitude"]').value;
+                    const lat = Number(latitudeValue);
+                    const lng = Number(longitudeValue);
+                    const hasLocation = latitudeValue !== '' && longitudeValue !== ''
+                        && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90;
+                    createMap(element, hasLocation ? [lat, normalizeLongitude(lng)] : null, true);
                 }
                 window.setTimeout(() => maps.get(element.id).map.invalidateSize(), 100);
             });

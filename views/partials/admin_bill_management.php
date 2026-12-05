@@ -10,19 +10,37 @@
             <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
             <input type="hidden" name="bill_batch_token" value="<?php echo escape($bill_batch_token); ?>">
             <div class="col-12">
-                <div class="form-check">
-                    <input class="form-check-input" type="checkbox" name="bill_all" value="1" id="bill_all_recipients">
-                    <label class="form-check-label" for="bill_all_recipients">Bill all active students and owners</label>
-                </div>
-            </div>
-            <div class="col-lg-6">
-                <label class="form-label" for="bill_recipients">Or select individual recipients</label>
-                <select class="form-select" name="recipient_user_ids[]" id="bill_recipients" multiple size="7" required>
-                    <?php foreach ($billable_users as $billable_user): ?>
-                    <option value="<?php echo (int)$billable_user['id']; ?>"><?php echo escape(ucfirst($billable_user['role']) . ' · ' . $billable_user['display_name'] . ' · ' . $billable_user['email']); ?></option>
-                    <?php endforeach; ?>
+                <label class="form-label" for="bill_recipient_scope">Recipients</label>
+                <select class="form-select" name="recipient_scope" id="bill_recipient_scope" required>
+                    <option value="" selected disabled>Choose who to bill</option>
+                    <option value="all">All active students and owners</option>
+                    <option value="students">All active students</option>
+                    <option value="owners">All active owners</option>
+                    <option value="selected">Select specific recipients</option>
                 </select>
-                <small class="form-text text-muted">Use Ctrl or Command to select multiple individual accounts.</small>
+                <div id="bill_specific_recipients" class="mt-3" hidden>
+                    <details>
+                        <summary class="btn btn-outline-secondary w-100 text-start" id="bill_recipient_summary">Choose specific recipients</summary>
+                        <div class="border rounded p-3 mt-2" style="max-height: 18rem; overflow-y: auto;">
+                            <label class="form-label" for="bill_recipient_search">Filter by name or email</label>
+                            <input class="form-control mb-3" type="search" id="bill_recipient_search" autocomplete="off">
+                            <?php foreach (['student' => 'Students', 'owner' => 'Owners'] as $recipientRole => $recipientLabel): ?>
+                            <fieldset class="mb-3">
+                                <legend class="fs-6"><?php echo escape($recipientLabel); ?></legend>
+                                <?php foreach ($billable_users as $billable_user): ?>
+                                <?php if ($billable_user['role'] !== $recipientRole) { continue; } ?>
+                                <?php $recipientSearch = strtolower($billable_user['display_name'] . ' ' . $billable_user['email']); ?>
+                                <label class="form-check mb-1" data-recipient-option data-search="<?php echo escape($recipientSearch); ?>">
+                                    <input class="form-check-input" type="checkbox" name="recipient_user_ids[]" value="<?php echo (int)$billable_user['id']; ?>" data-recipient-checkbox>
+                                    <span class="form-check-label"><?php echo escape($billable_user['display_name'] . ' · ' . $billable_user['email']); ?></span>
+                                </label>
+                                <?php endforeach; ?>
+                            </fieldset>
+                            <?php endforeach; ?>
+                        </div>
+                    </details>
+                    <small class="form-text text-muted">Select one or more active students and/or owners. Leave unchecked anyone who should not receive this bill.</small>
+                </div>
             </div>
             <div class="col-lg-6">
                 <div class="mb-3">
@@ -44,17 +62,65 @@
                 <label class="form-label" for="bill_description">Details (optional)</label>
                 <textarea class="form-control" name="bill_description" id="bill_description" rows="2" maxlength="2000"></textarea>
             </div>
-            <div class="col-12"><button class="btn btn-primary" type="submit" onclick="return confirm('Issue this bill to the selected recipient(s)?')"><i class="bi bi-send me-1"></i>Issue bill</button></div>
+            <div class="col-12"><button class="btn btn-primary" type="submit"><i class="bi bi-send me-1"></i>Issue bill</button></div>
         </form>
         <script>
         (function() {
-            var allRecipients = document.getElementById('bill_all_recipients');
-            var recipients = document.getElementById('bill_recipients');
-            allRecipients.addEventListener('change', function() {
-                recipients.disabled = allRecipients.checked;
-                recipients.required = !allRecipients.checked;
-                if (allRecipients.checked) {
-                    Array.from(recipients.options).forEach(function(option) { option.selected = false; });
+            var form = document.getElementById('bill_recipient_scope').form;
+            var scope = document.getElementById('bill_recipient_scope');
+            var specificRecipients = document.getElementById('bill_specific_recipients');
+            var recipientSummary = document.getElementById('bill_recipient_summary');
+            var recipientSearch = document.getElementById('bill_recipient_search');
+            var recipientOptions = Array.from(specificRecipients.querySelectorAll('[data-recipient-option]'));
+            var recipientCheckboxes = Array.from(specificRecipients.querySelectorAll('[data-recipient-checkbox]'));
+
+            function updateRecipientSummary() {
+                var selectedCount = recipientCheckboxes.filter(function(checkbox) {
+                    return checkbox.checked;
+                }).length;
+                recipientSummary.textContent = selectedCount
+                    ? selectedCount + ' recipient' + (selectedCount === 1 ? '' : 's') + ' selected'
+                    : 'Choose specific recipients';
+                scope.setCustomValidity(scope.value === 'selected' && selectedCount === 0
+                    ? 'Select at least one specific recipient.'
+                    : '');
+            }
+
+            function syncRecipientControls() {
+                var selectingSpecific = scope.value === 'selected';
+                specificRecipients.hidden = !selectingSpecific;
+                recipientCheckboxes.forEach(function(checkbox) {
+                    checkbox.disabled = !selectingSpecific;
+                });
+                recipientSearch.disabled = !selectingSpecific;
+                if (!selectingSpecific) {
+                    recipientCheckboxes.forEach(function(checkbox) {
+                        checkbox.checked = false;
+                    });
+                    specificRecipients.querySelector('details').open = false;
+                }
+                updateRecipientSummary();
+            }
+
+            scope.addEventListener('change', syncRecipientControls);
+            recipientCheckboxes.forEach(function(checkbox) {
+                checkbox.addEventListener('change', updateRecipientSummary);
+            });
+            recipientSearch.addEventListener('input', function() {
+                var search = recipientSearch.value.trim().toLowerCase();
+                recipientOptions.forEach(function(option) {
+                    option.hidden = option.getAttribute('data-search').indexOf(search) === -1;
+                });
+            });
+            syncRecipientControls();
+            form.addEventListener('submit', function(event) {
+                updateRecipientSummary();
+                if (!form.reportValidity()) {
+                    event.preventDefault();
+                    return;
+                }
+                if (!window.confirm('Issue this bill to the chosen recipient group?')) {
+                    event.preventDefault();
                 }
             });
         })();

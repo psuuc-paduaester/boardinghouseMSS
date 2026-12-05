@@ -60,6 +60,7 @@
             color: white;
         }
     </style>
+    <link rel="stylesheet" href="<?php echo BASE_URL; ?>/assets/css/forms.css">
 </head>
 <body>
     <div class="container">
@@ -78,7 +79,7 @@
                             <li class="nav-item"><a class="nav-link" href="<?php echo BASE_URL; ?>/index.php?page=auth/register">Student</a></li>
                             <li class="nav-item"><a class="nav-link active" aria-current="page" href="<?php echo BASE_URL; ?>/index.php?page=auth/register-owner">Owner</a></li>
                         </ul>
-                        <form method="POST" action="<?php echo BASE_URL; ?>/index.php?page=register-owner">
+                        <form method="POST" enctype="multipart/form-data" action="<?php echo BASE_URL; ?>/index.php?page=register-owner">
                             <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
                             
                             <h6 class="text-muted mb-3">Owner Information</h6>
@@ -108,6 +109,12 @@
                             <div class="mb-3">
                                 <label class="form-label">Address *</label>
                                 <textarea class="form-control" name="address" rows="2" required></textarea>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label" for="businessPermit">Business Permit Image *</label>
+                                <input class="form-control" type="file" id="businessPermit" name="business_permit" accept="image/jpeg,image/png,image/gif,image/webp" required>
+                                <small class="form-text text-muted">Upload a clear JPEG, PNG, GIF, or WebP image (maximum 5 MB). Only administrators can view it.</small>
                             </div>
                             
                             <div class="row">

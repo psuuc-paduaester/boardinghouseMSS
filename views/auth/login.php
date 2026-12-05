@@ -1,3 +1,9 @@
+<?php
+$loginIdentifierValue = is_string($_SESSION['login_identifier'] ?? null)
+    ? $_SESSION['login_identifier']
+    : '';
+unset($_SESSION['login_identifier']);
+?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -34,8 +40,14 @@
         .auth-footer a:hover { color: var(--primary-dark); text-decoration: underline; }
         .alert { border-radius: 10px; border: none; padding: 15px 20px; }
         .input-group-text { background-color: var(--primary); color: white; border: none; border-radius: 10px 0 0 10px; }
+        .toggle-password { border-radius: 0 10px 10px 0; }
+        .login-security summary { color: var(--primary); cursor: pointer; font-size: .9rem; font-weight: 600; }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; }
+        }
         @media (max-width: 576px) { .auth-body { padding: 25px; } .auth-header { padding: 30px 25px; } }
     </style>
+    <link rel="stylesheet" href="<?php echo BASE_URL; ?>/assets/css/forms.css">
 </head>
 <body>
     <div class="container">
@@ -55,29 +67,29 @@
                                 <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
                                 
                                 <div class="mb-3">
-                                    <label class="form-label">Email Address or Account ID</label>
+                                    <label class="form-label" for="loginIdentifier">Email Address or Account ID</label>
                                     <div class="input-group">
                                         <span class="input-group-text"><i class="bi bi-envelope"></i></span>
-                                        <input type="text" class="form-control" name="email" required placeholder="Email or account ID">
+                                        <input type="text" class="form-control" id="loginIdentifier" name="email" value="<?php echo escape($loginIdentifierValue); ?>" required maxlength="100" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Email or account ID">
                                     </div>
                                 </div>
                                 
                                 <div class="mb-3">
-                                    <label class="form-label">Password</label>
+                                    <label class="form-label" for="loginPassword">Password</label>
                                     <div class="input-group">
                                         <span class="input-group-text"><i class="bi bi-lock"></i></span>
-                                        <input type="password" class="form-control" id="loginPassword" name="password" required placeholder="Enter your password">
-                                        <button class="btn btn-outline-secondary toggle-password" type="button" data-target="loginPassword" aria-label="Show password"><i class="bi bi-eye"></i></button>
+                                        <input type="password" class="form-control" id="loginPassword" name="password" required maxlength="4096" autocomplete="current-password" placeholder="Enter your password">
+                                        <button class="btn btn-outline-secondary toggle-password" type="button" data-target="loginPassword" aria-controls="loginPassword" aria-label="Show password" aria-pressed="false"><i class="bi bi-eye" aria-hidden="true"></i></button>
                                     </div>
                                 </div>
 
+                                <details class="login-security mb-3">
+                                    <summary>Sign-in attempt limits</summary>
+                                    <p class="form-text mb-0 mt-2">Each group of 3 failed attempts triggers a lockout: 10 seconds, increasing by 10 seconds up to 50 seconds. A successful login resets the sequence.</p>
+                                </details>
+
                                 <div class="text-end mb-3">
                                     <a href="<?php echo BASE_URL; ?>/index.php?page=auth/forgot-password">Forgot password?</a>
-                                </div>
-                                
-                                <div class="mb-3 form-check">
-                                    <input type="checkbox" class="form-check-input" id="remember">
-                                    <label class="form-check-label" for="remember">Remember me</label>
                                 </div>
                                 
                                 <button type="submit" class="btn btn-primary w-100">Login</button>
@@ -94,31 +106,19 @@
             </div>
         </div>
     </div>
-    <script src="https://code.jquery.com/jquery-3.7.0.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <script>
-    $(document).ready(function() {
-        setTimeout(function() { 
-            $('.alert').fadeOut('slow'); 
-        }, 5000);
-        $('.toggle-password').on('click', function() {
-            var input = document.getElementById($(this).data('target'));
+    document.querySelectorAll('.toggle-password').forEach(function(button) {
+        button.addEventListener('click', function() {
+            var input = document.getElementById(button.dataset.target);
             var visible = input.type === 'password';
             input.type = visible ? 'text' : 'password';
-            $(this).attr('aria-label', visible ? 'Hide password' : 'Show password').find('i')
-                .toggleClass('bi-eye', !visible).toggleClass('bi-eye-slash', visible);
+            button.setAttribute('aria-label', visible ? 'Hide password' : 'Show password');
+            button.setAttribute('aria-pressed', String(visible));
+            button.querySelector('i').classList.toggle('bi-eye', !visible);
+            button.querySelector('i').classList.toggle('bi-eye-slash', visible);
         });
     });
     </script>
-    <?php if (!empty($_SESSION['show_password_reset_prompt'])): unset($_SESSION['show_password_reset_prompt']); ?>
-    <div class="modal fade" id="passwordResetPrompt" tabindex="-1" aria-labelledby="passwordResetPromptTitle" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
-            <div class="modal-header"><h5 class="modal-title" id="passwordResetPromptTitle">Reset your password?</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
-            <div class="modal-body">There have been three failed sign-in attempts for this active account. Reset your password using your verified email address.</div>
-            <div class="modal-footer"><a class="btn btn-primary" href="<?php echo BASE_URL; ?>/index.php?page=auth/forgot-password">Reset password</a><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Not now</button></div>
-        </div></div>
-    </div>
-    <script>new bootstrap.Modal(document.getElementById('passwordResetPrompt')).show();</script>
-    <?php endif; ?>
 </body>
 </html>

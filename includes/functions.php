@@ -80,7 +80,7 @@ function generateCSRFToken() {
  */
 function validateCSRFToken($token) {
     // Check token exists and matches
-    if (!isset($_SESSION[CSRF_TOKEN_NAME]) || empty($token)) {
+    if (!is_string($token) || !isset($_SESSION[CSRF_TOKEN_NAME]) || $token === '') {
         return false;
     }
     
@@ -315,6 +315,36 @@ function validateEmail($email) {
         return false;
     }
     return filter_var($email, FILTER_VALIDATE_EMAIL) !== false;
+}
+
+/**
+ * Validate the email address or account code accepted by the login form.
+ */
+function validateLoginIdentifier($identifier) {
+    if (!is_string($identifier) || $identifier === '' || strlen($identifier) > 100) {
+        return false;
+    }
+
+    return validateEmail($identifier)
+        || preg_match('/\A(?:(?:SB|LL)\d{5,}|ADMIN\d{2,})\z/i', $identifier) === 1;
+}
+
+/**
+ * Normalize login identifiers so account codes are case-insensitive.
+ */
+function normalizeLoginIdentifier($identifier) {
+    if (!is_string($identifier)) {
+        return '';
+    }
+
+    $identifier = trim($identifier);
+    if (validateEmail($identifier)) {
+        return strtolower($identifier);
+    }
+
+    return preg_match('/\A(?:(?:SB|LL)\d{5,}|ADMIN\d{2,})\z/i', $identifier) === 1
+        ? strtoupper($identifier)
+        : $identifier;
 }
 
 /**
@@ -558,13 +588,65 @@ function storePrivatePaymentDocument($file) {
     return ['name' => $name, 'path' => $path];
 }
 
+function storePrivateBusinessPermitImage($file) {
+    if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK
+        || !is_uploaded_file($file['tmp_name'] ?? '') || (int)($file['size'] ?? 0) < 1
+        || (int)$file['size'] > UPLOAD_MAX_SIZE) {
+        return ['error' => 'Choose a business-permit image no larger than 5 MB.'];
+    }
+
+    $mime = (new finfo(FILEINFO_MIME_TYPE))->file($file['tmp_name']);
+    $extensions = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/gif' => 'gif', 'image/webp' => 'webp'];
+    if (!isset($extensions[$mime]) || !in_array($mime, ALLOWED_IMAGE_TYPES, true)
+        || @getimagesize($file['tmp_name']) === false) {
+        return ['error' => 'The business permit must be a valid JPEG, PNG, GIF, or WebP image.'];
+    }
+
+    if (!is_dir(BUSINESS_PERMITS_PATH) && !mkdir(BUSINESS_PERMITS_PATH, 0700, true) && !is_dir(BUSINESS_PERMITS_PATH)) {
+        error_log('BHMSS private business-permit storage could not be created.');
+        return ['error' => 'Private document storage is unavailable.'];
+    }
+
+    $name = bin2hex(random_bytes(16)) . '.' . $extensions[$mime];
+    if (!move_uploaded_file($file['tmp_name'], BUSINESS_PERMITS_PATH . $name)) {
+        error_log('BHMSS business-permit image could not be moved into private storage.');
+        return ['error' => 'The business permit could not be saved.'];
+    }
+    return ['name' => $name];
+}
+
+function resolvePrivateBusinessPermitPath($name) {
+    if (!is_string($name) || preg_match('/\A[a-f0-9]{32}\.(?:jpg|png|gif|webp)\z/', $name) !== 1) {
+        return null;
+    }
+
+    $storageRoot = realpath(BUSINESS_PERMITS_PATH);
+    $permitPath = realpath(BUSINESS_PERMITS_PATH . $name);
+    if ($storageRoot === false || $permitPath === false) {
+        return null;
+    }
+
+    $storagePrefix = rtrim($storageRoot, "\\/") . DIRECTORY_SEPARATOR;
+    if (strncmp($permitPath, $storagePrefix, strlen($storagePrefix)) !== 0 || !is_file($permitPath)) {
+        return null;
+    }
+    return $permitPath;
+}
+
+function deletePrivateBusinessPermitImage($name) {
+    $permitPath = resolvePrivateBusinessPermitPath($name);
+    if ($permitPath !== null && !unlink($permitPath)) {
+        error_log('BHMSS private business-permit cleanup failed.');
+    }
+}
+
 function isStoredImageReference($relativePath) {
     if (!is_string($relativePath)) {
         return false;
     }
 
     return preg_match(
-        '#\A(?:Images/(?:General|Students/[1-9][0-9]*/profile_images)|Owners_PayMethod/[1-9][0-9]*/(?:property_images|profile_images|qr_codes))/[a-f0-9]{32}\.(?:jpg|png|gif|webp)\z|\A(?:Admin_PayMethod/(?:BT1|QR1)\.JPG|Owners_PayMethod/owner[1-9][0-9]*/(?:BT1|QR1)\.JPG)\z#D',
+        '#\A(?:Images/(?:General|Students/[1-9][0-9]*/profile_images)|Owners_PayMethod/[1-9][0-9]*/(?:property_images|profile_images|qr_codes|room_images))/[a-f0-9]{32}\.(?:jpg|png|gif|webp)\z|\A(?:Admin_PayMethod/(?:BT1|QR1)\.JPG|Owners_PayMethod/owner[1-9][0-9]*/(?:BT1|QR1)\.JPG)\z#D',
         $relativePath
     ) === 1;
 }
@@ -661,7 +743,7 @@ function storePublicImageUpload($file, $relativeDirectory = 'Images/General') {
     }
 
     if (!is_string($relativeDirectory)
-        || !preg_match('#\A(?:Images/(?:General|Students/[1-9][0-9]*/profile_images)|Owners_PayMethod/[1-9][0-9]*/(?:property_images|profile_images|qr_codes))\z#D', $relativeDirectory)) {
+        || !preg_match('#\A(?:Images/(?:General|Students/[1-9][0-9]*/profile_images)|Owners_PayMethod/[1-9][0-9]*/(?:property_images|profile_images|qr_codes|room_images))\z#D', $relativeDirectory)) {
         error_log('BHMSS image upload received an invalid storage directory.');
         return ['error' => 'Image storage location is invalid.'];
     }

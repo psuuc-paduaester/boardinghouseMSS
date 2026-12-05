@@ -31,24 +31,28 @@
                     <input type="hidden" name="form_action" value="update_admin_profile">
                     <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
                     
+                    <h6 class="text-uppercase text-muted small fw-semibold mb-3">Account details</h6>
                     <div class="mb-3">
-                        <label class="form-label">Email</label>
-                        <input type="email" name="email" class="form-control" value="<?php echo escape($_SESSION['user_email'] ?? ''); ?>" required>
+                        <label class="form-label" for="adminEmail">Email</label>
+                        <input type="email" id="adminEmail" name="email" class="form-control" value="<?php echo escape($_SESSION['user_email'] ?? ''); ?>" maxlength="100" autocomplete="email" required>
+                    </div>
+                    
+                    <h6 class="text-uppercase text-muted small fw-semibold mb-3 mt-4">Change password (optional)</h6>
+                    <div class="mb-3">
+                        <label class="form-label" for="adminNewPassword">New password</label>
+                        <input type="password" id="adminNewPassword" name="new_password" class="form-control" minlength="<?php echo (int)getSystemSetting('password_min_length', PASSWORD_MIN_LENGTH); ?>" maxlength="72" autocomplete="new-password">
+                        <div class="form-text">Leave both password fields blank to keep your current password. If changing it, use a lowercase and uppercase letter, a number, and a special character.</div>
                     </div>
                     
                     <div class="mb-3">
-                        <label class="form-label">New Password (leave blank to keep current)</label>
-                        <input type="password" name="new_password" class="form-control" minlength="8" autocomplete="new-password">
+                        <label class="form-label" for="adminConfirmPassword">Confirm new password</label>
+                        <input type="password" id="adminConfirmPassword" name="confirm_password" class="form-control" maxlength="72" autocomplete="new-password">
                     </div>
                     
-                    <div class="mb-3">
-                        <label class="form-label">Confirm New Password</label>
-                        <input type="password" name="confirm_password" class="form-control" minlength="8" autocomplete="new-password">
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="submit" class="btn btn-primary"><i class="bi bi-save me-2"></i>Save profile</button>
+                        <a href="<?php echo BASE_URL; ?>/index.php?page=admin/dashboard" class="btn btn-outline-secondary">Cancel</a>
                     </div>
-                    
-                    <button type="submit" class="btn btn-primary">
-                        <i class="bi bi-save me-2"></i>Update Profile
-                    </button>
                 </form>
             </div>
         </div>

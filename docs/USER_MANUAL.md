@@ -120,9 +120,10 @@ To use BHMSS, you need:
    - Phone Number
    - Boarding House Name
    - Boarding House Address
+   - Business permit image (JPEG, PNG, GIF, or WebP; maximum 5 MB)
    - Password
 4. Click **"Register"**
-5. **Important:** Your account requires approval by the administrator before you can login
+5. **Important:** Your account requires approval by the administrator before you can login. Only administrators can view the uploaded permit.
 
 ## 2.4 Logging In
 
@@ -243,7 +244,7 @@ Your reservation can have one of these statuses:
 4. Write your comments
 5. Click **"Submit Feedback"**
 
-**Note:** Your feedback will be reviewed by an administrator before being published.
+**Privacy:** Your name is hidden from boarding-house owners and other users. Only administrators can see who submitted feedback. An administrator reviews feedback before it is published.
 
 ## 3.7 Updating Your Profile
 
@@ -253,7 +254,10 @@ Your reservation can have one of these statuses:
    - Contact information
    - Emergency contact
    - Course and year level
-3. Click **"Save Changes"**
+   - Profile photo (optional)
+   - Email address
+3. Optionally enter a new password and confirm it. Leave both password fields blank to keep your current password.
+4. Click **"Save profile"**
 
 ---
 
@@ -284,18 +288,21 @@ If you haven't set up your boarding house yet:
    - **Description** - Describe your property
    - **Contact Person** - Who tenants should contact
    - **Contact Phone** - Phone number
+   - **Property photos** - Optional JPEG, PNG, GIF, or WebP images, up to 10 per upload (5 MB each)
+   - **Map location** - Select the property location on the map
    - **Rental Prices:**
      - Single Room
      - Double Room
      - Triple Room
-3. Click **"Save"**
+3. Click **"Submit for Accreditation"**
 
 **Important:** Your boarding house will be marked as "Pending" until an administrator approves it.
+Property photos appear in the student-facing boarding-house details. When editing the property, new photos are added to the existing gallery.
 
 ### Updating Boarding House Information
 
 1. Go to **"My Boarding House"**
-2. Make your changes
+2. Make your changes, add property photos if needed, or update the map pin
 3. Click **"Save Changes"**
 
 ## 4.3 Managing Rooms
@@ -311,7 +318,10 @@ If you haven't set up your boarding house yet:
    - **Capacity** (number of occupants)
    - **Price** (monthly rental)
    - **Description** (optional)
+   - **Room photos** (at least 1 valid image, maximum 5 MB each)
 4. Click **"Save Room"**
+
+Room photos are shown on the student-facing boarding-house details page and in the owner's Rooms list. When editing a room, its existing photos are kept; at least 1 photo is required.
 
 ### Editing a Room
 
@@ -382,7 +392,7 @@ Administration-issued bills appear separately in this page. Submit proof for tho
 ## 4.7 Viewing Feedback
 
 1. Click **"Feedback"** in the sidebar
-2. View feedback from students:
+2. View anonymous feedback from students:
    - Star rating
    - Comments
    - Date submitted
@@ -390,8 +400,9 @@ Administration-issued bills appear separately in this page. Submit proof for tho
 ## 4.8 Updating Your Profile
 
 1. Click **"My Profile"** in the sidebar
-2. Update your personal details
-3. Click **"Save Changes"**
+2. Update your personal details and optionally upload a profile photo
+3. To change your password, enter and confirm a new password. Leave both fields blank to keep the current password.
+4. Click **"Save profile"**
 
 ---
 
@@ -504,7 +515,7 @@ After logging in, you will see the admin dashboard with:
 ## 5.6 Managing Payments
 
 1. Click **"Payments"** in the sidebar
-2. Issue a separate administration bill to selected active students/owners or all active students/owners
+2. Choose recipients from the billing dropdown: all active students, all active owners, all active students and owners, or multiple specific accounts
 3. Review and confirm or reject proof submitted for administration bills
 4. Review owner-submitted student charges and approve or reject them before they are visible to students
 5. Apply a penalty to an unsettled owner-to-student charge, or cancel it while no amount has been allocated to the penalty
@@ -514,6 +525,7 @@ After logging in, you will see the admin dashboard with:
 
 1. Click **"Feedback"** in the sidebar
 2. View all student feedback
+   - Only administrators can see submitter identities; owners see feedback anonymously
 3. Actions available:
    - **Approve** - Make visible to public
    - **Hide** - Keep in system but hide from public
@@ -655,6 +667,7 @@ The feedback system allows students to share their experiences and helps others 
 
 ### Feedback Moderation
 - All feedback goes through administrator review before being published
+- Submitter identities are visible only to administrators; owners see approved feedback anonymously
 - Inappropriate or false feedback can be hidden or removed
 - Owners can respond to feedback through the admin
 
@@ -799,6 +812,7 @@ The accreditation system ensures all boarding houses in BHMSS meet certain stand
    - Floor location
    - Capacity
    - Monthly price
+   - At least 1 room photo
 5. Set room availability status
 6. Submit for accreditation review
 

@@ -108,10 +108,105 @@ class User {
      */
     public function verifyPassword($email, $password) {
         $user = $this->getByEmail($email);
-        if ($user && password_verify($password, $user['password'])) {
+        return $this->verifyUserPassword($user, $password);
+    }
+
+    /**
+     * Verify a password against a previously loaded user.
+     */
+    public function verifyUserPassword($user, $password) {
+        $passwordHash = is_array($user) ? ($user['password'] ?? null) : null;
+        if (is_string($password) && is_string($passwordHash) && $passwordHash !== ''
+            && password_verify($password, $passwordHash)) {
             return $user;
         }
         return false;
+    }
+
+    /**
+     * Return the remaining lockout time for a user, or zero when unlocked.
+     */
+    public function getLoginLockRemainingSeconds($userId) {
+        $this->db->query("SELECT GREATEST(0, TIMESTAMPDIFF(SECOND, NOW(), login_locked_until)) AS remaining_seconds
+                          FROM {$this->table}
+                          WHERE id = :id AND login_locked_until IS NOT NULL AND login_locked_until > NOW()");
+        $this->db->bind('id', $userId);
+        $result = $this->db->single();
+        return max(0, (int)($result['remaining_seconds'] ?? 0));
+    }
+
+    /**
+     * Atomically record a failed password attempt for one account.
+     */
+    public function recordFailedLoginAttempt($userId) {
+        $connection = $this->db->getConnection();
+        $this->db->beginTransaction();
+
+        try {
+            $this->db->query("SELECT failed_login_attempts, login_lockout_level, login_locked_until,
+                                     (login_locked_until IS NOT NULL AND login_locked_until > NOW()) AS is_locked,
+                                     (login_locked_until IS NOT NULL AND login_locked_until <= NOW()) AS lock_expired
+                              FROM {$this->table} WHERE id = :id FOR UPDATE");
+            $this->db->bind('id', $userId);
+            $user = $this->db->single();
+            if (!$user) {
+                $this->db->rollBack();
+                return false;
+            }
+
+            if ((int)$user['is_locked'] === 1) {
+                return $this->db->commit();
+            }
+
+            $attempts = (int)$user['lock_expired'] === 1
+                ? 1
+                : min(MAX_LOGIN_ATTEMPTS, (int)$user['failed_login_attempts'] + 1);
+            $shouldLock = $attempts >= MAX_LOGIN_ATTEMPTS;
+            $lockoutLevel = $shouldLock
+                ? min(
+                    (int)(LOGIN_LOCKOUT_MAX_SECONDS / LOGIN_LOCKOUT_STEP_SECONDS),
+                    (int)$user['login_lockout_level'] + 1
+                )
+                : (int)$user['login_lockout_level'];
+            $duration = $shouldLock ? $lockoutLevel * LOGIN_LOCKOUT_STEP_SECONDS : 0;
+
+            $this->db->query("UPDATE {$this->table}
+                              SET failed_login_attempts = :attempts,
+                                  login_lockout_level = :lockout_level,
+                                  login_locked_until = CASE
+                                      WHEN :has_duration = 1 THEN DATE_ADD(NOW(), INTERVAL :duration SECOND)
+                                      ELSE NULL
+                                  END
+                              WHERE id = :id");
+            $this->db->bind('attempts', $attempts);
+            $this->db->bind('lockout_level', $lockoutLevel);
+            $this->db->bind('has_duration', $duration > 0 ? 1 : 0);
+            $this->db->bind('duration', $duration);
+            $this->db->bind('id', $userId);
+            if (!$this->db->execute() || $this->db->rowCount() !== 1) {
+                throw new RuntimeException('Failed to persist login attempt state.');
+            }
+
+            return $this->db->commit();
+        } catch (Throwable $e) {
+            if ($connection->inTransaction()) {
+                $this->db->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    /**
+     * Clear failed login state after a valid password.
+     */
+    public function clearLoginAttempts($userId) {
+        $this->db->query("UPDATE {$this->table}
+                          SET failed_login_attempts = 0,
+                              login_lockout_level = 0,
+                              login_locked_until = NULL
+                          WHERE id = :id");
+        $this->db->bind('id', $userId);
+        return $this->db->execute();
     }
     
     /**

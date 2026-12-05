@@ -503,6 +503,7 @@ CREATE TABLE settings (
 
 ```
 BHMSS/
+├── index.php
 ├── config/
 │   ├── config.php
 │   ├── database.php
@@ -519,10 +520,6 @@ BHMSS/
 │   └── Notification.php
 ├── controllers/
 │   ├── AuthController.php
-│   ├── StudentController.php
-│   ├── OwnerController.php
-│   ├── AdminController.php
-│   └── HomeController.php
 ├── views/
 │   ├── auth/
 │   │   ├── login.php

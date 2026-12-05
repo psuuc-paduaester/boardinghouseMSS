@@ -22,8 +22,8 @@
                 <?php else: ?><div class="user-avatar mx-auto mb-3" style="width: 100px; height: 100px; font-size: 2.5rem;">
                     <?php echo $initial; ?>
                 </div><?php endif; ?>
-                <h5><?php echo ($student['first_name'] ?? '') . ' ' . ($student['last_name'] ?? ''); ?></h5>
-                <p class="text-muted"><?php echo $_SESSION['user_email'] ?? ''; ?></p>
+                <h5><?php echo escape(trim(($student['first_name'] ?? '') . ' ' . ($student['last_name'] ?? ''))); ?></h5>
+                <p class="text-muted"><?php echo escape($_SESSION['user_email'] ?? ''); ?></p>
                 <p class="small text-muted">Account ID: <?php echo escape($profileUser['account_code'] ?? ''); ?></p>
                 <span class="badge bg-info">Student</span>
             </div>
@@ -39,91 +39,116 @@
                 <form method="POST" enctype="multipart/form-data" action="<?php echo BASE_URL; ?>/index.php?page=student/profile">
                     <input type="hidden" name="form_action" value="update_profile">
                     <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
-                    
+                    <h6 class="text-uppercase text-muted small fw-semibold mb-3">Personal information</h6>
                     <div class="row">
-                        <div class="col-md-4 mb-3">
+                        <div class="col-md-3 mb-3">
                             <label class="form-label">Student ID (fixed after registration)</label>
                             <input type="text" class="form-control" value="<?php echo escape($student['student_id'] ?? ''); ?>" readonly aria-describedby="student_id_help">
                             <small id="student_id_help" class="form-text text-muted">Contact an administrator if this ID needs correction.</small>
                         </div>
-                        <div class="col-md-4 mb-3">
-                            <label class="form-label">First Name</label>
-                            <input type="text" name="first_name" class="form-control" value="<?php echo escape($student['first_name'] ?? ''); ?>" required>
+                        <div class="col-md-3 mb-3">
+                            <label class="form-label" for="studentFirstName">First name</label>
+                            <input type="text" id="studentFirstName" name="first_name" class="form-control" value="<?php echo escape($student['first_name'] ?? ''); ?>" maxlength="50" autocomplete="given-name" required>
                         </div>
-                        <div class="col-md-4 mb-3">
-                            <label class="form-label">Last Name</label>
-                            <input type="text" name="last_name" class="form-control" value="<?php echo escape($student['last_name'] ?? ''); ?>" required>
+                        <div class="col-md-3 mb-3">
+                            <label class="form-label" for="studentMiddleName">Middle name</label>
+                            <input type="text" id="studentMiddleName" name="middle_name" class="form-control" value="<?php echo escape($student['middle_name'] ?? ''); ?>" maxlength="50" autocomplete="additional-name">
                         </div>
-                    </div>
-                    
-                    <div class="row">
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label">Phone</label>
-                            <input type="text" name="phone" class="form-control" value="<?php echo escape($student['phone'] ?? ''); ?>">
-                        </div>
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label">Course</label>
-                            <input type="text" name="course" class="form-control" value="<?php echo escape($student['course'] ?? ''); ?>">
+                        <div class="col-md-3 mb-3">
+                            <label class="form-label" for="studentLastName">Last name</label>
+                            <input type="text" id="studentLastName" name="last_name" class="form-control" value="<?php echo escape($student['last_name'] ?? ''); ?>" maxlength="50" autocomplete="family-name" required>
                         </div>
                     </div>
                     
                     <div class="row">
                         <div class="col-md-6 mb-3">
-                            <label class="form-label">Year Level</label>
-                            <select name="year_level" class="form-select">
+                            <label class="form-label" for="studentPhone">Phone</label>
+                            <input type="tel" id="studentPhone" name="phone" class="form-control" value="<?php echo escape($student['phone'] ?? ''); ?>" maxlength="20" autocomplete="tel">
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label" for="studentCourse">Course</label>
+                            <input type="text" id="studentCourse" name="course" class="form-control" value="<?php echo escape($student['course'] ?? ''); ?>" maxlength="100">
+                        </div>
+                    </div>
+                    
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label" for="studentYearLevel">Year level</label>
+                            <select id="studentYearLevel" name="year_level" class="form-select" required>
                                 <?php for ($i = 1; $i <= 4; $i++): ?>
                                 <option value="<?php echo $i; ?>" <?php echo (string)($student['year_level'] ?? 1) === (string)$i ? 'selected' : ''; ?>>Year <?php echo $i; ?></option>
                                 <?php endfor; ?>
-                                <option value="Irregular" <?php echo ($student['year_level'] ?? '') === 'Irregular' ? 'selected' : ''; ?>>Irregular</option>
                             </select>
                         </div>
                         <div class="col-md-6 mb-3">
-                            <label class="form-label">Gender</label>
-                            <select name="gender" class="form-select">
-                                <option value="male" <?php echo ($student['gender'] ?? '') == 'male' ? 'selected' : ''; ?>>Male</option>
-                                <option value="female" <?php echo ($student['gender'] ?? '') == 'female' ? 'selected' : ''; ?>>Female</option>
-                                <option value="other" <?php echo ($student['gender'] ?? '') == 'other' ? 'selected' : ''; ?>>Other</option>
+                            <label class="form-label" for="studentGender">Gender</label>
+                            <select id="studentGender" name="gender" class="form-select" required>
+                                <option value="male" <?php echo ($student['gender'] ?? '') === 'male' ? 'selected' : ''; ?>>Male</option>
+                                <option value="female" <?php echo ($student['gender'] ?? '') === 'female' ? 'selected' : ''; ?>>Female</option>
+                                <option value="other" <?php echo ($student['gender'] ?? 'other') === 'other' ? 'selected' : ''; ?>>Other</option>
                             </select>
                         </div>
                     </div>
                     
                     <div class="mb-3">
-                        <label class="form-label">Address</label>
-                        <textarea name="address" class="form-control" rows="2"><?php echo escape($student['address'] ?? ''); ?></textarea>
+                        <label class="form-label" for="studentAddress">Address</label>
+                        <textarea id="studentAddress" name="address" class="form-control" rows="2" maxlength="2000"><?php echo escape($student['address'] ?? ''); ?></textarea>
                     </div>
-                    
-                    <div class="mb-3">
-                        <label class="form-label">Profile photo</label>
-                        <input type="file" name="profile_photo" class="form-control" accept="image/jpeg,image/png,image/gif,image/webp">
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">Email</label>
-                        <input type="email" name="email" class="form-control" value="<?php echo escape($_SESSION['user_email'] ?? ''); ?>" required>
-                    </div>
-                    
-                    <div class="mb-3">
-                        <label class="form-label">New Password (leave blank to keep current)</label>
-                        <div class="input-group">
-                            <input type="password" id="studentNewPassword" name="new_password" class="form-control" minlength="8" maxlength="72" autocomplete="new-password">
-                            <button type="button" class="btn btn-outline-secondary toggle-password" data-target="studentNewPassword"><i class="bi bi-eye"></i></button>
+
+                    <h6 class="text-uppercase text-muted small fw-semibold mb-3 mt-4">Emergency contact</h6>
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label" for="emergencyContactName">Contact name</label>
+                            <input type="text" id="emergencyContactName" name="emergency_contact_name" class="form-control" value="<?php echo escape($student['emergency_contact_name'] ?? ''); ?>" maxlength="100">
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label" for="emergencyContactPhone">Contact phone</label>
+                            <input type="tel" id="emergencyContactPhone" name="emergency_contact_phone" class="form-control" value="<?php echo escape($student['emergency_contact_phone'] ?? ''); ?>" maxlength="20">
                         </div>
                     </div>
-                    
+
+                    <h6 class="text-uppercase text-muted small fw-semibold mb-3 mt-4">Account settings</h6>
                     <div class="mb-3">
-                        <label class="form-label">Confirm New Password</label>
-                        <input type="password" name="confirm_password" class="form-control" minlength="8" maxlength="72" autocomplete="new-password">
+                        <?php if (!empty($student['photo'])): ?>
+                        <img src="<?php echo escape(imageStorageUrl((string)$student['photo'])); ?>" alt="Current profile photo" class="rounded-circle mb-2" style="width:72px;height:72px;object-fit:cover">
+                        <?php endif; ?>
+                        <label class="form-label d-block" for="studentProfilePhoto">Profile photo</label>
+                        <input type="file" id="studentProfilePhoto" name="profile_photo" class="form-control" accept="image/jpeg,image/png,image/gif,image/webp">
+                        <div class="form-text">Optional. JPEG, PNG, GIF, or WebP; maximum 5 MB.</div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="studentEmail">Email</label>
+                        <input type="email" id="studentEmail" name="email" class="form-control" value="<?php echo escape($_SESSION['user_email'] ?? ''); ?>" maxlength="100" autocomplete="email" required>
                     </div>
                     
-                    <button type="submit" class="btn btn-primary">
-                        <i class="bi bi-save me-2"></i>Update Profile
-                    </button>
+                    <div class="mb-3">
+                        <label class="form-label" for="studentNewPassword">New password (optional)</label>
+                        <div class="input-group">
+                            <input type="password" id="studentNewPassword" name="new_password" class="form-control" minlength="<?php echo (int)getSystemSetting('password_min_length', PASSWORD_MIN_LENGTH); ?>" maxlength="72" autocomplete="new-password">
+                            <button type="button" class="btn btn-outline-secondary toggle-password" data-target="studentNewPassword" aria-label="Show new password" aria-pressed="false"><i class="bi bi-eye" aria-hidden="true"></i></button>
+                        </div>
+                        <div class="form-text">Leave both password fields blank to keep your current password. If changing it, include uppercase and lowercase letters, a number, and a special character.</div>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label class="form-label" for="studentConfirmPassword">Confirm new password</label>
+                        <input type="password" id="studentConfirmPassword" name="confirm_password" class="form-control" maxlength="72" autocomplete="new-password">
+                    </div>
+                    
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="submit" class="btn btn-primary"><i class="bi bi-save me-2"></i>Save profile</button>
+                        <a href="<?php echo BASE_URL; ?>/index.php?page=student/dashboard" class="btn btn-outline-secondary">Cancel</a>
+                    </div>
                 </form>
             </div>
             <script>
             document.querySelectorAll('.toggle-password').forEach(function(button) {
                 button.addEventListener('click', function() {
                     var input = document.getElementById(button.dataset.target);
-                    input.type = input.type === 'password' ? 'text' : 'password';
+                    var visible = input.type === 'password';
+                    input.type = visible ? 'text' : 'password';
+                    button.setAttribute('aria-label', visible ? 'Hide new password' : 'Show new password');
+                    button.setAttribute('aria-pressed', String(visible));
                 });
             });
             </script>

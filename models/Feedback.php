@@ -28,12 +28,11 @@ class Feedback {
     }
     
     /**
-     * Get feedback by boarding house ID
+     * Get approved feedback for owners without exposing submitter identifiers.
      */
     public function getByBoardingHouseId($boardingHouseId) {
-        $this->db->query("SELECT f.*, s.first_name, s.last_name, s.student_id
+        $this->db->query("SELECT f.rating, f.comment, f.created_at
                           FROM {$this->table} f
-                          JOIN students s ON f.student_id = s.id
                           WHERE f.boarding_house_id = :bh_id AND f.status = 'approved'
                           ORDER BY f.created_at DESC");
         $this->db->bind('bh_id', $boardingHouseId);

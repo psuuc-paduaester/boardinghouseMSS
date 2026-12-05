@@ -19,6 +19,9 @@ class Room {
         if (isset($data['amenities']) && is_array($data['amenities'])) {
             $data['amenities'] = json_encode($data['amenities']);
         }
+        if (isset($data['images']) && is_array($data['images'])) {
+            $data['images'] = json_encode($data['images']);
+        }
         return $this->db->insert($this->table, $data);
     }
     
@@ -43,6 +46,10 @@ class Room {
             $room['is_available'] = (int)$room['is_available'] === 1
                 && $room['current_occupancy'] < (int)$room['capacity'] ? 1 : 0;
             $room['amenities'] = json_decode($room['amenities'] ?? '[]', true);
+            $room['images'] = json_decode($room['images'] ?? '[]', true);
+            if (!is_array($room['images'])) {
+                $room['images'] = [];
+            }
             return $room;
         }
         return null;
@@ -71,6 +78,10 @@ class Room {
             $room['is_available'] = (int)$room['is_available'] === 1
                 && $room['current_occupancy'] < (int)$room['capacity'] ? 1 : 0;
             $room['amenities'] = json_decode($room['amenities'] ?? '[]', true);
+            $room['images'] = json_decode($room['images'] ?? '[]', true);
+            if (!is_array($room['images'])) {
+                $room['images'] = [];
+            }
         }
         
         return $result;
@@ -82,6 +93,9 @@ class Room {
     public function update($id, $data) {
         if (isset($data['amenities']) && is_array($data['amenities'])) {
             $data['amenities'] = json_encode($data['amenities']);
+        }
+        if (isset($data['images']) && is_array($data['images'])) {
+            $data['images'] = json_encode($data['images']);
         }
         return $this->db->update($this->table, $data, ['id' => $id]);
     }
@@ -135,6 +149,10 @@ class Room {
             $result['current_occupancy'] = (int)$result['approved_occupancy'];
             unset($result['approved_occupancy']);
             $result['amenities'] = json_decode($result['amenities'] ?? '[]', true);
+            $result['images'] = json_decode($result['images'] ?? '[]', true);
+            if (!is_array($result['images'])) {
+                $result['images'] = [];
+            }
         }
         
         return $results;

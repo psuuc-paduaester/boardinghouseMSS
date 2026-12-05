@@ -35,6 +35,7 @@
         .alert { border-radius: 10px; border: none; padding: 15px 20px; }
         @media (max-width: 576px) { .auth-body { padding: 25px; } .auth-header { padding: 30px 25px; } }
     </style>
+    <link rel="stylesheet" href="<?php echo BASE_URL; ?>/assets/css/forms.css">
 </head>
 <body>
     <div class="container">

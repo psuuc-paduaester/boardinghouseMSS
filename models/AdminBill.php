@@ -88,9 +88,12 @@ class AdminBill {
         return $this->db->resultSet();
     }
 
-    public function createBatch($recipientUserIds, $billAll, $batchToken, $adminUserId, $title, $description, $amount, $dueDate) {
+    public function createBatch($recipientUserIds, $recipientScope, $batchToken, $adminUserId, $title, $description, $amount, $dueDate) {
         $title = trim((string)$title);
         $description = trim((string)$description);
+        if (!in_array($recipientScope, ['all', 'students', 'owners', 'selected'], true)) {
+            return false;
+        }
         $amountCents = (int)round((float)$amount * 100);
         $due = DateTime::createFromFormat('!Y-m-d', (string)$dueDate);
         $dateErrors = DateTime::getLastErrors();
@@ -114,7 +117,7 @@ class AdminBill {
             $normalizedRecipientIds[] = (int)$recipientUserId;
         }
         $recipientUserIds = array_values(array_unique($normalizedRecipientIds));
-        if (!$billAll && empty($recipientUserIds)) {
+        if ($recipientScope === 'selected' && empty($recipientUserIds)) {
             return false;
         }
 
@@ -129,10 +132,15 @@ class AdminBill {
                 return false;
             }
 
-            if ($billAll) {
+            if ($recipientScope === 'all') {
                 $this->db->query("SELECT id, role FROM users
                                   WHERE status = 'active' AND role IN ('student', 'owner')
                                   ORDER BY id FOR UPDATE");
+            } elseif (in_array($recipientScope, ['students', 'owners'], true)) {
+                $this->db->query("SELECT id, role FROM users
+                                  WHERE status = 'active' AND role = :recipient_role
+                                  ORDER BY id FOR UPDATE");
+                $this->db->bind('recipient_role', $recipientScope === 'students' ? 'student' : 'owner');
             } else {
                 $placeholders = [];
                 foreach ($recipientUserIds as $index => $userId) {
@@ -147,7 +155,8 @@ class AdminBill {
                 }
             }
             $recipients = $this->db->resultSet();
-            if (empty($recipients) || (!$billAll && count($recipients) !== count($recipientUserIds))) {
+            if (empty($recipients)
+                || ($recipientScope === 'selected' && count($recipients) !== count($recipientUserIds))) {
                 $this->db->rollBack();
                 return false;
             }

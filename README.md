@@ -85,10 +85,7 @@ BHMSS/
 │   ├── config.php          # Main configuration file
 │   └── database.php         # Database connection class
 ├── controllers/
-│   ├── AdminController.php
-│   ├── AuthController.php
-│   ├── OwnerController.php
-│   └── StudentController.php
+│   └── AuthController.php      # Login request handling
 ├── database/
 │   └── schema.sql          # Complete database schema
 ├── includes/
@@ -156,9 +153,9 @@ BHMSS/
    - Access: http://localhost/BHMSS
 
 5. **Upgrade an Existing Database**
-   - Back up the database first. Apply each pending migration once, in this order: `20261204_finalize_runtime_fields.sql`, `20261204_payment_review_and_cancellation.sql`, `20261204_payment_penalties.sql`, `20261204_admin_owner_billing.sql`, `20261204_live_change_detection.sql`, then `20261205_accounts_reservations_payments.sql`.
+   - Back up the database first. Apply each pending migration once, in this order: `20261204_finalize_runtime_fields.sql`, `20261204_payment_review_and_cancellation.sql`, `20261204_payment_penalties.sql`, `20261204_admin_owner_billing.sql`, `20261204_live_change_detection.sql`, `20261205_accounts_reservations_payments.sql`, `20261205_per_user_login_lockout.sql`, `20261205_progressive_login_lockouts.sql`, then `20261205_business_permit_and_room_images.sql`.
    - Do not run the upgrade migration on a fresh install; `database/schema.sql` already contains the current schema.
-   - Ensure `storage/payment_documents/`, `storage/Images/`, and `storage/Owners_PayMethod/` are writable by PHP. Payment documents remain private and are served through authenticated routes. Public property photos and owner QR/profile images are served through the app; do not expose the `storage/` directory directly.
+   - Ensure `storage/payment_documents/`, `storage/business_permits/`, `storage/Images/`, and `storage/Owners_PayMethod/` are writable by PHP. Payment documents and business permits remain private and are served through authenticated routes. Public property and room photos and owner QR/profile images are served through the app; do not expose the `storage/` directory directly.
 
 6. **Configure Email Delivery**
    - Registration and password recovery send email through authenticated SMTP; PHP's default `mail()` configuration does not authenticate with Gmail.
@@ -277,8 +274,10 @@ define('DEFAULT_RENTAL_TRIPLE', 3500);
 
 // Security
 define('PASSWORD_MIN_LENGTH', 8);
-define('MAX_LOGIN_ATTEMPTS', 5);
-define('LOCKOUT_DURATION', 900); // seconds
+define('MAX_LOGIN_ATTEMPTS', 3);
+define('LOGIN_LOCKOUT_STEP_SECONDS', 10);
+define('LOGIN_LOCKOUT_MAX_SECONDS', 50);
+define('LOCKOUT_DURATION', 900); // seconds for general rate limits
 
 // Interactive maps use Leaflet and OpenStreetMap tiles; no map API key is required.
 ```

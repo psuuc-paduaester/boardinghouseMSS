@@ -41,7 +41,7 @@
                         </td>
                         <td><?php echo $bh['owner_first_name'] . ' ' . $bh['owner_last_name']; ?></td>
                         <td><?php echo $bh['address']; ?></td>
-                        <td><?php echo number_format($bh['distance_from_campus'], 1); ?> km</td>
+                        <td><?php echo is_numeric($bh['distance_from_campus'] ?? null) ? number_format((float)$bh['distance_from_campus'], 1) . ' km' : 'Not available'; ?></td>
                         <td><?php echo getStatusBadge($bh['accreditation_status']); ?></td>
                         <td><span class="badge bg-<?php echo !empty($bh['is_active']) ? 'success' : 'secondary'; ?>"><?php echo !empty($bh['is_active']) ? 'Active' : 'Paused'; ?></span></td>
                         <td>
@@ -103,12 +103,19 @@
                                             <p><strong>Contact:</strong> <?php echo $bh['owner_phone']; ?></p>
                                             <p><strong>Address:</strong> <?php echo $bh['address']; ?></p>
                                             <p><strong>Barangay:</strong> <?php echo $bh['barangay']; ?></p>
+                                            <p><strong>Business permit:</strong>
+                                                <?php if (!empty($bh['owner_business_permit'])): ?>
+                                                <a href="<?php echo BASE_URL; ?>/index.php?page=business-permit&amp;owner_id=<?php echo (int)$bh['owner_id']; ?>" target="_blank" rel="noopener noreferrer">View permit image</a>
+                                                <?php else: ?>
+                                                <span class="text-muted">Not provided</span>
+                                                <?php endif; ?>
+                                            </p>
                                         </div>
                                         <div class="col-md-6">
                                             <p><strong>Single Room:</strong> <?php echo formatCurrency($bh['rental_single']); ?></p>
                                             <p><strong>Double Room:</strong> <?php echo formatCurrency($bh['rental_double']); ?></p>
                                             <p><strong>Triple Room:</strong> <?php echo formatCurrency($bh['rental_triple']); ?></p>
-                                            <p><strong>Distance:</strong> <?php echo number_format($bh['distance_from_campus'], 1); ?> km</p>
+                                            <p><strong>Distance:</strong> <?php echo is_numeric($bh['distance_from_campus'] ?? null) ? number_format((float)$bh['distance_from_campus'], 1) . ' km' : 'Not available'; ?></p>
                                             <?php if (is_numeric($bh['latitude'] ?? null) && is_numeric($bh['longitude'] ?? null)): ?>
                                             <a class="btn btn-sm btn-outline-primary" target="_blank" rel="noopener noreferrer" href="https://www.openstreetmap.org/?mlat=<?php echo rawurlencode((string)$bh['latitude']); ?>&amp;mlon=<?php echo rawurlencode((string)$bh['longitude']); ?>#map=17/<?php echo rawurlencode((string)$bh['latitude']); ?>/<?php echo rawurlencode((string)$bh['longitude']); ?>"><i class="bi bi-map me-1"></i>View location</a>
                                             <?php else: ?>
